@@ -444,10 +444,37 @@ components:
         month: { type: string }
         revenue: { type: number }
         profit: { type: number }
+    PendingPaymentInvoice:
+      type: object
+      required: [id, number, date, amount, daysOutstanding, paymentStatus]
+      properties:
+        id: { type: integer }
+        number: { type: string }
+        date: { type: string }
+        amount: { type: number }
+        daysOutstanding: { type: integer, minimum: 0 }
+        paymentStatus: { type: string, enum: [Unpaid, Overdue] }
+    PendingPaymentCustomer:
+      type: object
+      required: [customerId, customerName, unpaidTotal, invoiceCount, oldestInvoiceDate, daysOutstanding, invoices]
+      properties:
+        customerId: { type: [integer, "null"] }
+        customerName: { type: string }
+        unpaidTotal: { type: number }
+        invoiceCount: { type: integer }
+        oldestInvoiceDate: { type: string }
+        daysOutstanding: { type: integer, minimum: 0 }
+        invoices:
+          type: array
+          items: { $ref: "#/components/schemas/PendingPaymentInvoice" }
     Dashboard:
       type: object
-      required: [revenue, grossProfit, paidRevenue, unpaidTotal, unitsSold, lowStockCount, productCount, invoiceCount, monthly, recentInvoices]
+      required: [revenue, grossProfit, paidRevenue, unpaidTotal, unitsSold, lowStockCount, productCount, invoiceCount, monthly, recentInvoices, pendingPayments, asOfDate]
       properties:
+        asOfDate: { type: string }
+        pendingPayments:
+          type: array
+          items: { $ref: "#/components/schemas/PendingPaymentCustomer" }
         revenue: { type: number }
         grossProfit: { type: number }
         paidRevenue: { type: number }

@@ -2,6 +2,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { invoiceCompany, invoicePaymentLabel } from '@/lib/invoice-company';
 import { useInvoicePdf } from '@/hooks/use-invoice-pdf';
 import { InvoiceDeleteControl } from '@/components/invoice-delete';
+import { InvoiceLinePreview } from '@/components/invoice-line-preview';
+import { CustomerPicker } from '@/components/customer-picker';
+import { PendingPayments } from '@/components/pending-payments';
 import type { Invoice } from '@workspace/api-client-react';
 import type * as React from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
@@ -132,7 +135,7 @@ function Stat({ label, value, meta, accent, icon: Icon }: { label: string; value
 }
 
 function DashboardPage() {
-  const q = useGetDashboard();
+  const q = useGetDashboard({ query: { queryKey: getGetDashboardQueryKey(), staleTime: 0, refetchOnMount: 'always', refetchInterval: 60000 } });
   const data = q.data;
   if (q.isLoading) return <><PageHeading eyebrow="DAILY PULSE" title="Good business, at a glance." detail="Your operation today, without the spreadsheet." /><LoadingRows count={5} /></>;
   if (q.isError || !data) return <ErrorState onRetry={() => q.refetch()} />;
@@ -146,6 +149,7 @@ function DashboardPage() {
       <Stat label="Collected" value={omr(data.paidRevenue)} meta="Paid invoices" icon={CreditCard} />
       <Stat label="To collect" value={omr(data.unpaidTotal)} meta="Unpaid and overdue" icon={Clock3} />
     </div>
+    <PendingPayments groups={data.pendingPayments || []} asOfDate={data.asOfDate} />
     <div className="dashboard-grid">
       <section className="panel revenue-panel">
         <div className="panel-heading"><div><span className="eyebrow">MOMENTUM</span><h2 className="display">Revenue & profit</h2></div><span className="period-chip">Recent months</span></div>
@@ -165,7 +169,7 @@ function DashboardPage() {
     </div>
     <section className="panel recent-panel">
       <div className="panel-heading"><div><span className="eyebrow">LATEST ACTIVITY</span><h2 className="display">Recent invoices</h2></div><Link href="/invoices" className="text-link">All invoices <ArrowRight size={14} /></Link></div>
-      {data.recentInvoices?.length ? <TableWrap><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Payment</th><th>Delivery</th><th className="align-right">Total</th></tr></thead><tbody>{data.recentInvoices.map((inv) => <tr key={inv.id}><td><Link href={`/invoices/${inv.id}`} className="strong-link mono">{inv.number}</Link></td><td>{inv.customerName}</td><td>{dateLabel(inv.date)}</td><td><StatusPill value={inv.paymentStatus} /></td><td><StatusPill value={inv.deliveryStatus} /></td><td className="align-right mono">{omr(inv.total)}</td></tr>)}</tbody></TableWrap> : <EmptyState title="No invoices yet" detail="Create your first invoice to see business activity here." action={<Link href="/invoices/new" className="btn btn-primary">Create invoice</Link>} />}
+      {data.recentInvoices?.length ? <><div className="inv-table-desktop"><TableWrap><thead><tr><th>Invoice</th><th>Customer</th><th>Items · qty · unit price</th><th>Date</th><th>Payment</th><th>Delivery</th><th className="align-right">Total</th></tr></thead><tbody>{data.recentInvoices.map((inv) => <tr key={inv.id}><td><Link href={`/invoices/${inv.id}`} className="strong-link mono">{inv.number}</Link></td><td>{inv.customerName}</td><td className="items-cell"><InvoiceLinePreview items={inv.items} invoiceId={inv.id} /></td><td>{dateLabel(inv.date)}</td><td><StatusPill value={inv.paymentStatus} /></td><td><StatusPill value={inv.deliveryStatus} /></td><td className="align-right mono">{omr(inv.total)}</td></tr>)}</tbody></TableWrap></div><InvoiceCards invoices={data.recentInvoices} /></> : <EmptyState title="No invoices yet" detail="Create your first invoice to see business activity here." action={<Link href="/invoices/new" className="btn btn-primary">Create invoice</Link>} />}
     </section>
   </div>;
 }
@@ -179,9 +183,17 @@ function InvoicesPage() {
     <PageHeading eyebrow="SALES RECORD" title="Invoices" detail="Search, track and follow every sale." action={<Link href="/invoices/new" className="btn btn-primary"><Plus size={16} />New invoice</Link>} />
     <section className="panel list-panel">
       <div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customer or invoice number" data-testid="input-search-invoices" /><kbd>⌘ K</kbd></label><label className="filter-control"><Filter size={15} /><Select aria-label="Filter payment status" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="select-invoice-status"><option value="all">All payments</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="overdue">Overdue</option></Select><ChevronDown size={14} /></label><span className="result-count">{q.data?.length ?? 0} records</span></div>
-      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : q.data?.length ? <TableWrap><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Payment</th><th>Delivery</th><th className="align-right">Total</th><th /></tr></thead><tbody>{q.data.map((inv) => <tr key={inv.id}><td><Link href={`/invoices/${inv.id}`} className="strong-link mono">{inv.number}</Link></td><td>{inv.customerName}<small className="cell-sub">{inv.customerPhone || 'No phone added'}</small></td><td>{dateLabel(inv.date)}</td><td><StatusPill value={inv.paymentStatus} /></td><td><StatusPill value={inv.deliveryStatus} /></td><td className="align-right mono">{omr(inv.total)}</td><td><Link href={`/invoices/${inv.id}`} className="row-action">Open <ArrowRight size={13} /></Link></td></tr>)}</tbody></TableWrap> : <EmptyState title="No matching invoices" detail={search || status !== 'all' ? 'Try widening your search or clearing the payment filter.' : 'Invoices you create will be saved here for quick reference.'} action={!search && status === 'all' ? <Link href="/invoices/new" className="btn btn-primary">Create an invoice</Link> : undefined} />}
+      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : q.data?.length ? <><div className="inv-table-desktop"><TableWrap><thead><tr><th>Invoice</th><th>Customer</th><th>Items · qty · unit price</th><th>Date</th><th>Payment</th><th>Delivery</th><th className="align-right">Total</th><th /></tr></thead><tbody>{q.data.map((inv) => <tr key={inv.id}><td><Link href={`/invoices/${inv.id}`} className="strong-link mono">{inv.number}</Link></td><td>{inv.customerName}<small className="cell-sub">{inv.customerPhone || 'No phone added'}</small></td><td className="items-cell"><InvoiceLinePreview items={inv.items} invoiceId={inv.id} /></td><td>{dateLabel(inv.date)}</td><td><StatusPill value={inv.paymentStatus} /></td><td><StatusPill value={inv.deliveryStatus} /></td><td className="align-right mono">{omr(inv.total)}</td><td><Link href={`/invoices/${inv.id}`} className="row-action">Open <ArrowRight size={13} /></Link></td></tr>)}</tbody></TableWrap></div><InvoiceCards invoices={q.data} /></> : <EmptyState title="No matching invoices" detail={search || status !== 'all' ? 'Try widening your search or clearing the payment filter.' : 'Invoices you create will be saved here for quick reference.'} action={!search && status === 'all' ? <Link href="/invoices/new" className="btn btn-primary">Create an invoice</Link> : undefined} />}
     </section>
   </div>;
+}
+
+function InvoiceCards({ invoices }: { invoices: Invoice[] }) {
+  return <div className="inv-cards">{invoices.map((inv) => <Link key={inv.id} href={`/invoices/${inv.id}`} className="inv-card" data-testid={`card-invoice-${inv.id}`}>
+    <div className="inv-card-top"><div><b>{inv.customerName}</b><small>{inv.customerPhone || 'No phone added'}</small></div><span className="mono strong-link">{inv.number}</span></div>
+    <InvoiceLinePreview items={inv.items} invoiceId={inv.id} />
+    <div className="inv-card-foot"><StatusPill value={inv.paymentStatus} /><StatusPill value={inv.deliveryStatus} /><small className="cell-sub">{dateLabel(inv.date)}</small><strong className="mono">{omr(inv.total)}</strong></div>
+  </Link>)}</div>;
 }
 
 type DraftLine = { id?: number; productId: string; quantity: string; unitPrice: string };
@@ -253,7 +265,9 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           <div className="section-title"><span className="section-index">01</span><div><h2 className="display">Customer</h2><p>Who is this order for?</p></div></div>
           <div className="field-grid">
             <Field label="Invoice date"><Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required data-testid="input-invoice-date" /></Field>
-            <Field label="Select a saved customer"><Select value={selectedCustomer ? String(selectedCustomer.id) : customerId === 'initial' ? '' : customerId} onChange={(e) => { const selected = customersQ.data?.find((customer) => String(customer.id) === e.target.value); setCustomerId(e.target.value); setCustomerName(selected?.name ?? ''); setPhone(selected?.phone ?? ''); setCustomerLocation(selected?.location ?? ''); }} data-testid="select-invoice-customer"><option value="">Enter a new customer</option>{(customersQ.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</Select></Field>
+            <CustomerPicker customers={customersQ.data} isLoading={customersQ.isLoading} isError={customersQ.isError} onRetry={() => customersQ.refetch()} selected={selectedCustomer} typedName={customerName}
+              onSelect={(selected) => { setCustomerId(String(selected.id)); setCustomerName(selected.name); setPhone(selected.phone ?? ''); setCustomerLocation(selected.location ?? ''); }}
+              onNewCustomer={() => { setCustomerId(''); setCustomerName(''); setPhone(''); setCustomerLocation(''); }} />
             {!selectedCustomer && <Field label="Customer name"><Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Full name or business" required data-testid="input-customer-name" /></Field>}
             <Field label="Phone number"><Input value={resolvedPhone || ''} onChange={(e) => setPhone(e.target.value)} placeholder="+968 ..." data-testid="input-customer-phone" /></Field>
             <Field label="Delivery location"><Input value={resolvedLocation || ''} onChange={(e) => setCustomerLocation(e.target.value)} placeholder="Area, city" data-testid="input-customer-location" /></Field>

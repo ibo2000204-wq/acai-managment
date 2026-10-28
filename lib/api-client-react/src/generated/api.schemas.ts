@@ -303,7 +303,39 @@ export interface MonthlyMetric {
   profit: number;
 }
 
+export type PendingPaymentInvoicePaymentStatus = typeof PendingPaymentInvoicePaymentStatus[keyof typeof PendingPaymentInvoicePaymentStatus];
+
+
+export const PendingPaymentInvoicePaymentStatus = {
+  Unpaid: 'Unpaid',
+  Overdue: 'Overdue',
+} as const;
+
+export interface PendingPaymentInvoice {
+  id: number;
+  number: string;
+  date: string;
+  amount: number;
+  /** @minimum 0 */
+  daysOutstanding: number;
+  paymentStatus: PendingPaymentInvoicePaymentStatus;
+}
+
+export interface PendingPaymentCustomer {
+  /** @nullable */
+  customerId: number | null;
+  customerName: string;
+  unpaidTotal: number;
+  invoiceCount: number;
+  oldestInvoiceDate: string;
+  /** @minimum 0 */
+  daysOutstanding: number;
+  invoices: PendingPaymentInvoice[];
+}
+
 export interface Dashboard {
+  asOfDate: string;
+  pendingPayments: PendingPaymentCustomer[];
   revenue: number;
   grossProfit: number;
   paidRevenue: number;

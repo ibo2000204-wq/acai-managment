@@ -7,8 +7,11 @@
  */
 import type { Invoice } from './invoice';
 import type { MonthlyMetric } from './monthlyMetric';
+import type { PendingPaymentCustomer } from './pendingPaymentCustomer';
 
 export interface Dashboard {
+  asOfDate: string;
+  pendingPayments: PendingPaymentCustomer[];
   revenue: number;
   grossProfit: number;
   paidRevenue: number;

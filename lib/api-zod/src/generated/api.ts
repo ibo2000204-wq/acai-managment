@@ -19,7 +19,30 @@ export const HealthCheckResponse = zod.object({
 /**
  * @summary Get dashboard metrics and trends
  */
+export const getDashboardResponsePendingPaymentsItemDaysOutstandingMin = 0;
+
+export const getDashboardResponsePendingPaymentsItemInvoicesItemDaysOutstandingMin = 0;
+
+
+
 export const GetDashboardResponse = zod.object({
+  "asOfDate": zod.string(),
+  "pendingPayments": zod.array(zod.object({
+  "customerId": zod.number().int().nullable(),
+  "customerName": zod.string(),
+  "unpaidTotal": zod.number(),
+  "invoiceCount": zod.number().int(),
+  "oldestInvoiceDate": zod.string(),
+  "daysOutstanding": zod.number().int().min(getDashboardResponsePendingPaymentsItemDaysOutstandingMin),
+  "invoices": zod.array(zod.object({
+  "id": zod.number().int(),
+  "number": zod.string(),
+  "date": zod.string(),
+  "amount": zod.number(),
+  "daysOutstanding": zod.number().int().min(getDashboardResponsePendingPaymentsItemInvoicesItemDaysOutstandingMin),
+  "paymentStatus": zod.enum(['Unpaid', 'Overdue'])
+}))
+})),
   "revenue": zod.number(),
   "grossProfit": zod.number(),
   "paidRevenue": zod.number(),

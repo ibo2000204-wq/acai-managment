@@ -1,6 +1,7 @@
 import { count, desc, eq, ilike, or, sql, sum } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { canonicalCustomerName, customerNameKey } from "../lib/customer-names";
+import { buildPendingPayments } from "../lib/pending-payments";
 import {
   db,
   customersTable,
@@ -181,6 +182,7 @@ router.get("/dashboard", async (_req, res): Promise<void> => {
     };
   });
   const response = {
+    ...buildPendingPayments(invoiceRows, now),
     revenue,
     grossProfit,
     paidRevenue,
