@@ -1,0 +1,425 @@
+import { type ReactNode, useMemo, useState } from 'react';
+import type * as React from 'react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ErrorBoundary } from '@/components/error-boundary';
+import { Toaster } from '@/components/ui/toaster';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import NotFound from '@/pages/not-found';
+import { Route, Switch, useLocation, Router as WouterRouter, Link, useRoute } from 'wouter';
+import {
+  Activity, ArrowRight, ArrowUpRight, Boxes, ChartNoAxesCombined, Check,
+  ChevronDown, CircleAlert, ClipboardList, Clock3, CreditCard, FileText, Filter,
+  LayoutDashboard, MapPin, Menu, Minus, Package, Plus, Printer, Search, Share2, ShoppingBag,
+  ShoppingCart, Sparkles, Users, X,
+} from 'lucide-react';
+import {
+  getGetCustomersQueryKey, getGetDashboardQueryKey, getGetInvoicesQueryKey, getGetInvoiceQueryKey,
+  getGetProductsQueryKey, getGetPurchasesQueryKey, useAdjustInventory, useCreateCustomer,
+  useCreateInvoice, useCreateProduct, useCreatePurchase, useGetCustomers, useGetDashboard,
+  useGetInvoice, useGetInvoices, useGetProducts, useGetPurchases, useHealthCheck,
+  useUpdateInvoice, useUpdateProduct,
+} from '@workspace/api-client-react';
+
+const queryClient = new QueryClient();
+const omr = (value: number | null | undefined) => `OMR ${(Number(value) || 0).toLocaleString('en-OM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const dateLabel = (value?: string) => value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const today = () => new Date().toISOString().slice(0, 10);
+
+function App() {
+  return <QueryClientProvider client={queryClient}><TooltipProvider><WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><Router /></WouterRouter><Toaster /></TooltipProvider></QueryClientProvider>;
+}
+
+function Router() {
+  const [location] = useLocation();
+  return <RoutedErrorBoundary resetKey={location}><div className="app-shell">
+    <Sidebar />
+    <main className="main-frame">
+      <Topbar />
+      <div className="page-wrap">
+        <Switch>
+          <Route path="/" component={DashboardPage} />
+          <Route path="/invoices" component={InvoicesPage} />
+          <Route path="/invoices/new" component={NewInvoicePage} />
+          <Route path="/invoices/:id" component={InvoiceDetailPage} />
+          <Route path="/inventory" component={InventoryPage} />
+          <Route path="/customers" component={CustomersPage} />
+          <Route path="/purchases" component={PurchasesPage} />
+          <Route component={NotFound} />
+        </Switch>
+      </div>
+    </main>
+  </div></RoutedErrorBoundary>;
+}
+
+function RoutedErrorBoundary({ children, resetKey }: { children: ReactNode; resetKey: string }) {
+  return <ErrorBoundary resetKey={resetKey}>{children}</ErrorBoundary>;
+}
+
+const navItems = [
+  { href: '/', label: 'Overview', icon: LayoutDashboard },
+  { href: '/invoices', label: 'Invoices', icon: FileText },
+  { href: '/inventory', label: 'Inventory', icon: Boxes },
+  { href: '/customers', label: 'Customers', icon: Users },
+  { href: '/purchases', label: 'Purchases', icon: ShoppingCart },
+];
+
+function Sidebar() {
+  const [location] = useLocation();
+  const [open, setOpen] = useState(false);
+  const health = useHealthCheck();
+  return <>
+    {open && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setOpen(false)} />}
+    <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>
+      <div className="brand">
+        <div className="brand-mark"><span /><span /><span /></div>
+        <div><strong>AÇAI</strong><small>DISTRIBUTION · OMAN</small></div>
+        <button className="icon-btn mobile-close" onClick={() => setOpen(false)} aria-label="Close menu"><X size={17} /></button>
+      </div>
+      <div className="workspace-label">BUSINESS DESK <span className="live-dot" /></div>
+      <nav className="nav-list">
+        {navItems.map((item) => {
+          const active = item.href === '/' ? location === '/' : location.startsWith(item.href);
+          const Icon = item.icon;
+          return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`nav-item ${active ? 'nav-active' : ''}`} data-testid={`link-nav-${item.label.toLowerCase()}`}>
+            <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>{item.label === 'Invoices' && <span className="nav-arrow">↗</span>}
+          </Link>;
+        })}
+      </nav>
+      <div className="sidebar-bottom">
+        <div className="side-note"><span className="side-note-icon"><Sparkles size={15} /></span><div><b>Berry operations</b><small>Everything, in one place.</small></div></div>
+        <div className="connection"><span className={`live-dot ${health.isError ? 'dot-error' : ''}`} />{health.isLoading ? 'Checking connection' : health.isError ? 'Connection issue' : 'All systems operational'}</div>
+        <div className="side-footer">MUSCAT, OMAN <span>v1.0</span></div>
+      </div>
+    </aside>
+    <button className="mobile-menu icon-btn" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu size={20} /></button>
+  </>;
+}
+
+function Topbar() {
+  const [location] = useLocation();
+  const titles: Record<string, string> = { '/': 'Overview', '/invoices': 'Invoices', '/invoices/new': 'New invoice', '/inventory': 'Inventory', '/customers': 'Customers', '/purchases': 'Purchases' };
+  const title = location.startsWith('/invoices/') && location !== '/invoices/new' ? 'Invoice details' : titles[location] || 'Business desk';
+  return <header className="topbar">
+    <div className="topbar-title"><span className="crumb">ACAI /</span><span>{title}</span></div>
+    <div className="topbar-right"><span className="date-chip"><Clock3 size={14} />{new Date().toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</span><span className="avatar">AD</span></div>
+  </header>;
+}
+
+function PageHeading({ eyebrow, title, detail, action }: { eyebrow: string; title: string; detail?: string; action?: ReactNode }) {
+  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1 className="display">{title}</h1>{detail && <p>{detail}</p>}</div>{action && <div className="heading-action">{action}</div>}</div>;
+}
+
+function Button({ children, variant = 'primary', onClick, type = 'button', disabled, className = '' }: { children: ReactNode; variant?: 'primary' | 'subtle' | 'outline' | 'danger'; onClick?: () => void; type?: 'button' | 'submit'; disabled?: boolean; className?: string }) {
+  return <button type={type} onClick={onClick} disabled={disabled} className={`btn btn-${variant} ${className}`}>{children}</button>;
+}
+function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) { return <label className="field"><span className="field-label">{label}</span>{children}{hint && <small className="field-hint">{hint}</small>}</label>; }
+type InputProps = React.InputHTMLAttributes<HTMLInputElement> & { 'data-testid'?: string };
+type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & { 'data-testid'?: string };
+function Input({ className = '', ...props }: InputProps) { return <input {...props} className={`control ${className}`} />; }
+function Select({ className = '', ...props }: SelectProps) { return <select {...props} className={`control ${className}`} />; }
+function LoadingRows({ count = 4 }: { count?: number }) { return <div className="skeleton-stack">{Array.from({ length: count }, (_, i) => <div className="skeleton-row" key={i}><span /><span /><span /></div>)}</div>; }
+function ErrorState({ onRetry }: { onRetry: () => void }) { return <div className="empty-state"><CircleAlert size={21} /><b>Couldn’t load this view</b><span>Check the connection and try again.</span><Button variant="outline" onClick={onRetry}>Retry</Button></div>; }
+function EmptyState({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) { return <div className="empty-state"><div className="empty-icon"><ClipboardList size={22} /></div><b>{title}</b><span>{detail}</span>{action}</div>; }
+function StatusPill({ value }: { value: string }) { const cls = value.toLowerCase().replaceAll(' ', '-'); return <span className={`status-pill status-${cls}`}><i />{value}</span>; }
+function TableWrap({ children }: { children: ReactNode }) { return <div className="table-scroll"><table className="data-table">{children}</table></div>; }
+function Stat({ label, value, meta, accent, icon: Icon }: { label: string; value: string; meta: string; accent?: boolean; icon: typeof Activity }) {
+  return <article className={`stat-card ${accent ? 'stat-accent' : ''}`}><div className="stat-top"><span>{label}</span><Icon size={17} /></div><strong className="display">{value}</strong><small>{meta}</small></article>;
+}
+
+function DashboardPage() {
+  const q = useGetDashboard();
+  const data = q.data;
+  if (q.isLoading) return <><PageHeading eyebrow="DAILY PULSE" title="Good business, at a glance." detail="Your operation today, without the spreadsheet." /><LoadingRows count={5} /></>;
+  if (q.isError || !data) return <ErrorState onRetry={() => q.refetch()} />;
+  const months = data.monthly || [];
+  const maxRevenue = Math.max(1, ...months.map((x) => x.revenue));
+  return <div className="page-enter">
+    <PageHeading eyebrow="DAILY PULSE" title="Good business, at a glance." detail="Your operation today, without the spreadsheet." action={<Link href="/invoices/new" className="btn btn-primary" data-testid="link-create-invoice"><Plus size={16} />Create invoice</Link>} />
+    <div className="stats-grid">
+      <Stat label="Revenue" value={omr(data.revenue)} meta="All recorded sales" icon={ChartNoAxesCombined} accent />
+      <Stat label="Gross profit" value={omr(data.grossProfit)} meta="Sales less product cost" icon={ArrowUpRight} />
+      <Stat label="Collected" value={omr(data.paidRevenue)} meta="Paid invoices" icon={CreditCard} />
+      <Stat label="To collect" value={omr(data.unpaidTotal)} meta="Unpaid and overdue" icon={Clock3} />
+    </div>
+    <div className="dashboard-grid">
+      <section className="panel revenue-panel">
+        <div className="panel-heading"><div><span className="eyebrow">MOMENTUM</span><h2 className="display">Revenue & profit</h2></div><span className="period-chip">Recent months</span></div>
+        {months.length ? <div className="chart-area">
+          <div className="chart-y"><span>{omr(maxRevenue).replace('OMR ', '')}</span><span>{omr(maxRevenue / 2).replace('OMR ', '')}</span><span>0</span></div>
+          <div className="bar-chart">{months.map((m, i) => <div className="bar-group" key={m.month} title={`${m.month}: ${omr(m.revenue)} revenue / ${omr(m.profit)} profit`}>
+            <div className="bars"><span className="bar revenue-bar" style={{ height: `${Math.max(5, m.revenue / maxRevenue * 100)}%` }} /><span className="bar profit-bar" style={{ height: `${Math.max(4, m.profit / maxRevenue * 100)}%` }} /></div><small>{new Date(`${m.month}-01`).toLocaleDateString('en', { month: 'short' })}</small>
+          </div>)}</div>
+          <div className="chart-legend"><span><i className="legend-revenue" /> Revenue</span><span><i className="legend-profit" /> Profit</span></div>
+        </div> : <div className="chart-empty">Monthly performance will appear here as invoices are recorded.</div>}
+      </section>
+      <section className="panel pulse-panel">
+        <div className="panel-heading"><div><span className="eyebrow">OPERATIONS</span><h2 className="display">Stock pulse</h2></div><Link href="/inventory" className="text-link">See stock <ArrowRight size={14} /></Link></div>
+        <div className="pulse-list"><div><span className="pulse-icon"><Package size={16} /></span><div><b>{data.productCount}</b><small>Active products</small></div><span className="pulse-trail">Catalog</span></div><div><span className="pulse-icon warm"><Boxes size={16} /></span><div><b>{data.lowStockCount}</b><small>At reorder point</small></div><span className={data.lowStockCount ? 'attention-tag' : 'okay-tag'}>{data.lowStockCount ? 'Attention' : 'All clear'}</span></div><div><span className="pulse-icon green"><ShoppingBag size={16} /></span><div><b>{data.unitsSold}</b><small>Units sold</small></div><span className="pulse-trail">To date</span></div></div>
+        <div className="pulse-footer"><span>Invoice activity</span><strong>{data.invoiceCount} total <ArrowUpRight size={14} /></strong></div>
+      </section>
+    </div>
+    <section className="panel recent-panel">
+      <div className="panel-heading"><div><span className="eyebrow">LATEST ACTIVITY</span><h2 className="display">Recent invoices</h2></div><Link href="/invoices" className="text-link">All invoices <ArrowRight size={14} /></Link></div>
+      {data.recentInvoices?.length ? <TableWrap><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Payment</th><th>Delivery</th><th className="align-right">Total</th></tr></thead><tbody>{data.recentInvoices.map((inv) => <tr key={inv.id}><td><Link href={`/invoices/${inv.id}`} className="strong-link mono">{inv.number}</Link></td><td>{inv.customerName}</td><td>{dateLabel(inv.date)}</td><td><StatusPill value={inv.paymentStatus} /></td><td><StatusPill value={inv.deliveryStatus} /></td><td className="align-right mono">{omr(inv.total)}</td></tr>)}</tbody></TableWrap> : <EmptyState title="No invoices yet" detail="Create your first invoice to see business activity here." action={<Link href="/invoices/new" className="btn btn-primary">Create invoice</Link>} />}
+    </section>
+  </div>;
+}
+
+function InvoicesPage() {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('all');
+  const params = useMemo(() => ({ ...(search.trim() ? { search: search.trim() } : {}), ...(status !== 'all' ? { status: status as 'paid' | 'unpaid' | 'overdue' } : {}) }), [search, status]);
+  const q = useGetInvoices(params);
+  return <div className="page-enter">
+    <PageHeading eyebrow="SALES RECORD" title="Invoices" detail="Search, track and follow every sale." action={<Link href="/invoices/new" className="btn btn-primary"><Plus size={16} />New invoice</Link>} />
+    <section className="panel list-panel">
+      <div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customer or invoice number" data-testid="input-search-invoices" /><kbd>⌘ K</kbd></label><label className="filter-control"><Filter size={15} /><Select aria-label="Filter payment status" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="select-invoice-status"><option value="all">All payments</option><option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="overdue">Overdue</option></Select><ChevronDown size={14} /></label><span className="result-count">{q.data?.length ?? 0} records</span></div>
+      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : q.data?.length ? <TableWrap><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th>Payment</th><th>Delivery</th><th className="align-right">Total</th><th /></tr></thead><tbody>{q.data.map((inv) => <tr key={inv.id}><td><Link href={`/invoices/${inv.id}`} className="strong-link mono">{inv.number}</Link></td><td>{inv.customerName}<small className="cell-sub">{inv.customerPhone || 'No phone added'}</small></td><td>{dateLabel(inv.date)}</td><td><StatusPill value={inv.paymentStatus} /></td><td><StatusPill value={inv.deliveryStatus} /></td><td className="align-right mono">{omr(inv.total)}</td><td><Link href={`/invoices/${inv.id}`} className="row-action">Open <ArrowRight size={13} /></Link></td></tr>)}</tbody></TableWrap> : <EmptyState title="No matching invoices" detail={search || status !== 'all' ? 'Try widening your search or clearing the payment filter.' : 'Invoices you create will be saved here for quick reference.'} action={!search && status === 'all' ? <Link href="/invoices/new" className="btn btn-primary">Create an invoice</Link> : undefined} />}
+    </section>
+  </div>;
+}
+
+type DraftLine = { productId: string; quantity: string; unitPrice: string };
+function NewInvoicePage() {
+  const [, setLocation] = useLocation();
+  const qc = useQueryClient();
+  const productsQ = useGetProducts();
+  const customersQ = useGetCustomers();
+  const createInvoice = useCreateInvoice();
+  const [customerId, setCustomerId] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [location, setCustomerLocation] = useState('');
+  const [lines, setLines] = useState<DraftLine[]>([{ productId: '', quantity: '1', unitPrice: '' }]);
+  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Overdue'>('Unpaid');
+  const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>('Pending');
+  const [notes, setNotes] = useState('');
+  const products = productsQ.data || [];
+  const activeProducts = products.filter((p) => p.active);
+  const selectedCustomer = (customersQ.data || []).find((c) => String(c.id) === customerId);
+  const resolvedName = selectedCustomer?.name || customerName;
+  const resolvedPhone = selectedCustomer?.phone || phone;
+  const resolvedLocation = selectedCustomer?.location || location;
+  const normalized = lines.map((line) => ({ ...line, product: activeProducts.find((p) => p.productId === line.productId) }));
+  const total = normalized.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice || l.product?.price) || 0), 0);
+  const canSubmit = Boolean(resolvedName.trim() && normalized.length && normalized.every((l) => l.product && Number(l.quantity) > 0) && !createInvoice.isPending);
+  const changeLine = (i: number, patch: Partial<DraftLine>) => setLines((prev) => prev.map((line, idx) => idx === i ? { ...line, ...patch } : line));
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+    createInvoice.mutate({ data: {
+      customerName: resolvedName.trim(), customerPhone: resolvedPhone || null, customerLocation: resolvedLocation || null,
+      paymentStatus, deliveryStatus, notes,
+      items: normalized.map((l) => ({ productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
+    } }, { onSuccess: async (invoice) => {
+      await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() })]);
+      setLocation(`/invoices/${invoice.id}`);
+    } });
+  };
+  return <div className="page-enter">
+    <PageHeading eyebrow="SALES RECORD / NEW" title="Build an invoice." detail="A quick entry now. A clean record whenever you need it." action={<Link href="/invoices" className="btn btn-outline">Cancel</Link>} />
+    {productsQ.isLoading ? <LoadingRows count={4} /> : productsQ.isError ? <ErrorState onRetry={() => productsQ.refetch()} /> :
+    <form className="invoice-layout" onSubmit={submit}>
+      <div className="invoice-form-column">
+        <section className="panel form-panel">
+          <div className="section-title"><span className="section-index">01</span><div><h2 className="display">Customer</h2><p>Who is this order for?</p></div></div>
+          <div className="field-grid">
+            <Field label="Select a saved customer"><Select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setCustomerName(''); }} data-testid="select-invoice-customer"><option value="">Enter a new customer</option>{(customersQ.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</Select></Field>
+            {!selectedCustomer && <Field label="Customer name"><Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Full name or business" required data-testid="input-customer-name" /></Field>}
+            <Field label="Phone number"><Input value={resolvedPhone || ''} onChange={(e) => { setCustomerId(''); setPhone(e.target.value); }} placeholder="+968 ..." data-testid="input-customer-phone" /></Field>
+            <Field label="Delivery location"><Input value={resolvedLocation || ''} onChange={(e) => { setCustomerId(''); setCustomerLocation(e.target.value); }} placeholder="Area, city" data-testid="input-customer-location" /></Field>
+          </div>
+        </section>
+        <section className="panel form-panel">
+          <div className="section-title"><span className="section-index">02</span><div><h2 className="display">Order items</h2><p>Prices are pre-filled from your product list.</p></div><span className="section-trail">{normalized.filter((l) => l.product).length} items</span></div>
+          <div className="line-head"><span>Product</span><span>Qty</span><span>Unit price</span><span>Total</span><span /></div>
+          <div className="line-list">{lines.map((line, i) => {
+            const product = activeProducts.find((p) => p.productId === line.productId);
+            const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice || product?.price) || 0);
+            return <div className="invoice-line" key={i}>
+              <Select value={line.productId} onChange={(e) => { const p = activeProducts.find((x) => x.productId === e.target.value); changeLine(i, { productId: e.target.value, unitPrice: p ? String(p.price) : '' }); }} aria-label="Choose product" data-testid={`select-product-${i}`}><option value="">Choose a product</option>{activeProducts.map((p) => <option key={p.id} value={p.productId}>{p.name} · {p.stock} {p.unitType} left</option>)}</Select>
+              <Input type="number" min="0.01" step="any" value={line.quantity} onChange={(e) => changeLine(i, { quantity: e.target.value })} aria-label="Quantity" data-testid={`input-quantity-${i}`} />
+              <Input type="number" min="0" step="0.001" value={line.unitPrice} onChange={(e) => changeLine(i, { unitPrice: e.target.value })} aria-label="Unit price OMR" data-testid={`input-unit-price-${i}`} />
+              <strong className="line-total mono">{omr(lineTotal).replace('OMR ', '')}</strong>
+              <button type="button" className="icon-btn remove-line" onClick={() => setLines((prev) => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev)} aria-label="Remove item"><Minus size={15} /></button>
+            </div>;
+          })}</div>
+          <Button variant="subtle" onClick={() => setLines((prev) => [...prev, { productId: '', quantity: '1', unitPrice: '' }])}><Plus size={15} />Add another item</Button>
+        </section>
+        <section className="panel form-panel">
+          <div className="section-title"><span className="section-index">03</span><div><h2 className="display">Fulfilment & payment</h2><p>Set the starting status for this invoice.</p></div></div>
+          <div className="field-grid">
+            <Field label="Payment status"><Select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as typeof paymentStatus)}><option>Unpaid</option><option>Paid</option><option>Overdue</option></Select></Field>
+            <Field label="Delivery status"><Select value={deliveryStatus} onChange={(e) => setDeliveryStatus(e.target.value as typeof deliveryStatus)}><option>Pending</option><option>Out for Delivery</option><option>Delivered</option></Select></Field>
+            <Field label="Order notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="control textarea" placeholder="Optional details for your records" /></Field>
+          </div>
+        </section>
+      </div>
+      <aside className="panel invoice-summary">
+        <div className="summary-top"><span className="eyebrow">INVOICE SUMMARY</span><span className="summary-date">{dateLabel(today())}</span></div>
+        <div className="summary-party"><span>Bill to</span><strong>{resolvedName || 'Customer name'}</strong><small>{resolvedPhone || 'Phone number'}{resolvedLocation ? ` · ${resolvedLocation}` : ''}</small></div>
+        <div className="summary-mini-lines">{normalized.filter((l) => l.product).map((l, i) => <div key={i}><span>{l.product?.name} × {l.quantity || 0}</span><b className="mono">{omr((Number(l.quantity) || 0) * Number(l.unitPrice || l.product?.price)).replace('OMR ', '')}</b></div>)}</div>
+        <div className="summary-total"><span>Total due</span><strong className="display">{omr(total)}</strong></div>
+        <div className="summary-foot"><span><Check size={14} />Stock is updated when saved</span><span>Prices shown in OMR</span></div>
+        {createInvoice.isError && <p className="form-error">Could not save invoice. Please review the details and retry.</p>}
+        <Button type="submit" disabled={!canSubmit} className="submit-invoice">{createInvoice.isPending ? 'Saving invoice…' : 'Save invoice'}<ArrowRight size={16} /></Button>
+      </aside>
+    </form>}
+  </div>;
+}
+
+function InvoiceDetailPage() {
+  const [, params] = useRoute('/invoices/:id');
+  const id = Number(params?.id);
+  const q = useGetInvoice(id, { query: { enabled: Number.isFinite(id) && id > 0, queryKey: getGetInvoiceQueryKey(id) } });
+  const qc = useQueryClient();
+  const update = useUpdateInvoice();
+  const invoice = q.data;
+  if (q.isLoading) return <><PageHeading eyebrow="SALES RECORD" title="Invoice details" /><LoadingRows /></>;
+  if (q.isError || !invoice) return <ErrorState onRetry={() => q.refetch()} />;
+  const setStatus = (key: 'paymentStatus' | 'deliveryStatus', value: string) => {
+    const data = key === 'paymentStatus'
+      ? { paymentStatus: value as 'Paid' | 'Unpaid' | 'Overdue' }
+      : { deliveryStatus: value as 'Pending' | 'Out for Delivery' | 'Delivered' };
+    update.mutate({ id, data }, { onSuccess: async () => { await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoiceQueryKey(id) }), qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() })]); } });
+  };
+  const share = async () => {
+    const text = `Açai Distribution · Invoice ${invoice.number}\\n${invoice.customerName}\\nTotal ${omr(invoice.total)}`;
+    if (navigator.share) await navigator.share({ title: `Invoice ${invoice.number}`, text }).catch(() => undefined);
+    else if (navigator.clipboard) await navigator.clipboard.writeText(text);
+  };
+  return <div className="page-enter">
+    <PageHeading eyebrow={`SALES RECORD / ${invoice.number}`} title="Invoice details" detail={`${dateLabel(invoice.date)} · ${invoice.items.length} line${invoice.items.length === 1 ? '' : 's'}`} action={<div className="heading-actions"><Button variant="outline" onClick={() => window.print()}><Printer size={15} />Print</Button><Button variant="outline" onClick={share}><Share2 size={15} />Share</Button></div>} />
+    <div className="detail-layout">
+      <section className="panel invoice-receipt print-area">
+         <div className="receipt-brand"><div className="brand-mark light"><span /><span /><span /></div><div><b>AÇAI DISTRIBUTION</b><small>OMAN · WHOLESALE & DISTRIBUTION</small><small className="receipt-legal">Al Somhan Integrated · Muscat, Al Rusayl · CR 1368076 · +968 9800 3031</small></div><span className="receipt-tag">TAX INVOICE</span></div>
+        <div className="receipt-meta"><div><small>INVOICE NUMBER</small><strong className="mono">{invoice.number}</strong></div><div><small>DATE ISSUED</small><strong>{dateLabel(invoice.date)}</strong></div><div><small>CURRENCY</small><strong>{invoice.currency || 'OMR'}</strong></div></div>
+        <div className="receipt-customer"><span className="eyebrow">BILLED TO</span><strong>{invoice.customerName}</strong><small>{invoice.customerPhone || '—'}{invoice.customerLocation ? ` · ${invoice.customerLocation}` : ''}</small></div>
+        <TableWrap><thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th className="align-right">Amount</th></tr></thead><tbody>{invoice.items.map((item) => <tr key={item.id}><td><b>{item.productName}</b><small className="cell-sub">{item.productId}</small></td><td className="mono">{item.quantity} {item.unitType}</td><td className="mono">{omr(item.unitPrice).replace('OMR ', '')}</td><td className="align-right mono">{omr(item.lineTotal)}</td></tr>)}</tbody></TableWrap>
+         <div className="receipt-bottom"><div className="receipt-notes"><small>NOTES</small><span>{invoice.notes || 'Thank you for your business.'}</span></div><div className="receipt-grand"><span>Invoice total</span><strong className="display">{omr(invoice.total)}</strong></div></div>
+        <div className="receipt-thanks">AÇAI DISTRIBUTION <span>·</span> MADE FOR GOOD BUSINESS</div>
+      </section>
+      <aside className="detail-side">
+        <section className="panel status-panel"><div className="panel-heading"><div><span className="eyebrow">WORKFLOW</span><h2 className="display">Invoice status</h2></div><Activity size={17} /></div>
+          <Field label="Payment"><Select value={invoice.paymentStatus} disabled={update.isPending} onChange={(e) => setStatus('paymentStatus', e.target.value)} data-testid="select-payment-status"><option>Unpaid</option><option>Paid</option><option>Overdue</option></Select></Field>
+          <Field label="Delivery"><Select value={invoice.deliveryStatus} disabled={update.isPending} onChange={(e) => setStatus('deliveryStatus', e.target.value)} data-testid="select-delivery-status"><option>Pending</option><option>Out for Delivery</option><option>Delivered</option></Select></Field>
+          {update.isError && <p className="form-error">Status update did not save. Try again.</p>}
+          <div className="status-current"><span>Current state</span><div><StatusPill value={invoice.paymentStatus} /><StatusPill value={invoice.deliveryStatus} /></div></div>
+        </section>
+        <section className="panel value-panel"><span className="eyebrow">SALE BREAKDOWN</span><div><span>Revenue</span><b className="mono">{omr(invoice.total)}</b></div><div><span>Product cost</span><b className="mono">{omr(invoice.cost)}</b></div><div className="value-profit"><span>Gross profit</span><b className="mono">{omr(invoice.profit)}</b></div></section>
+        <Link href="/invoices" className="back-link">← Back to invoices</Link>
+      </aside>
+    </div>
+  </div>;
+}
+
+function InventoryPage() {
+  const q = useGetProducts();
+  const qc = useQueryClient();
+  const create = useCreateProduct();
+  const update = useUpdateProduct();
+  const adjust = useAdjustInventory();
+  const [showProduct, setShowProduct] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
+  const [adjustTarget, setAdjustTarget] = useState('');
+  const [search, setSearch] = useState('');
+  const products = q.data || [];
+  const visible = products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()) || p.productId.toLowerCase().includes(search.toLowerCase()));
+  const [productForm, setProductForm] = useState({ productId: '', name: '', unitType: 'kg', cost: '', price: '', stock: '', reorderPoint: '' });
+  const [adjustForm, setAdjustForm] = useState({ quantityChange: '', reason: '' });
+  const refresh = async () => Promise.all([qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() })]);
+  const submitProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    const resetForm = () => {
+      setShowProduct(false);
+      setEditingProductId(null);
+      setProductForm({ productId: '', name: '', unitType: 'kg', cost: '', price: '', stock: '', reorderPoint: '' });
+    };
+    if (editingProductId !== null) {
+      update.mutate({ id: editingProductId, data: { name: productForm.name, unitType: productForm.unitType, cost: Number(productForm.cost), price: Number(productForm.price), reorderPoint: Number(productForm.reorderPoint) } }, { onSuccess: async () => { await refresh(); resetForm(); } });
+      return;
+    }
+    create.mutate({ data: { ...productForm, cost: Number(productForm.cost), price: Number(productForm.price), stock: Number(productForm.stock), reorderPoint: Number(productForm.reorderPoint) } }, { onSuccess: async () => { await refresh(); resetForm(); } });
+  };
+  const submitAdjustment = (e: React.FormEvent) => {
+    e.preventDefault();
+    adjust.mutate({ data: { productId: adjustTarget, quantityChange: Number(adjustForm.quantityChange), reason: adjustForm.reason } }, { onSuccess: async () => { await refresh(); setAdjustTarget(''); setAdjustForm({ quantityChange: '', reason: '' }); } });
+  };
+  return <div className="page-enter">
+    <PageHeading eyebrow="STOCK CONTROL" title="Inventory" detail="Current stock, pricing and reorder points." action={<Button onClick={() => { setEditingProductId(null); setProductForm({ productId: '', name: '', unitType: 'kg', cost: '', price: '', stock: '', reorderPoint: '' }); setShowProduct((v) => !v); }}><Plus size={16} />Add product</Button>} />
+    <div className="inventory-summary">{[
+      { label: 'Catalog items', n: products.length, tone: 'berry' },
+      { label: 'Active', n: products.filter((p) => p.active).length, tone: 'green' },
+      { label: 'Need attention', n: products.filter((p) => p.stock <= p.reorderPoint).length, tone: 'amber' },
+    ].map((x) => <div key={x.label}><span className={`inventory-dot ${x.tone}`} /><span>{x.label}</span><b>{x.n}</b></div>)}</div>
+    {showProduct && <section className="panel inline-form-panel"><div className="panel-heading"><div><span className="eyebrow">CATALOG</span><h2 className="display">{editingProductId === null ? 'Add a product' : 'Edit product'}</h2></div><button className="icon-btn" onClick={() => { setShowProduct(false); setEditingProductId(null); }} aria-label="Close product form"><X size={17} /></button></div>
+      <form className="product-form" onSubmit={submitProduct}>{[
+        ['Product ID', 'productId', 'AC-001'], ['Product name', 'name', 'Frozen berry blend'], ['Unit', 'unitType', 'kg'], ['Unit cost (OMR)', 'cost', '0.000'], ['Sell price (OMR)', 'price', '0.000'], ['Opening stock', 'stock', '0'], ['Reorder at', 'reorderPoint', '0'],
+      ].filter(([, key]) => editingProductId === null || (key !== 'productId' && key !== 'stock')).map(([label, key, placeholder]) => <Field key={key} label={label}><Input value={productForm[key as keyof typeof productForm]} onChange={(e) => setProductForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={placeholder} required data-testid={`input-product-${key}`} /></Field>)}<Button type="submit" disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? 'Saving…' : editingProductId === null ? 'Save product' : 'Update product'}</Button></form>{(create.isError || update.isError) && <p className="form-error">Product could not be saved. Check the product details and retry.</p>}
+    </section>}
+    <section className="panel list-panel">
+      <div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a product" data-testid="input-search-products" /></label><span className="result-count">{visible.length} products</span></div>
+      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : visible.length ? <TableWrap><thead><tr><th>Product</th><th>Stock on hand</th><th>Cost</th><th>Sell price</th><th>Margin</th><th>Reorder point</th><th>Catalog</th><th /></tr></thead><tbody>{visible.map((p) => {
+        const low = p.stock <= p.reorderPoint;
+         return <tr key={p.id}><td><strong>{p.name}</strong><small className="cell-sub mono">{p.productId} · {p.unitType}</small></td><td><span className={`stock-value ${low ? 'stock-low' : ''}`}>{p.stock} <small>{p.unitType}</small></span>{low && <small className="cell-alert">Reorder soon</small>}</td><td className="mono">{omr(p.cost)}</td><td className="mono">{omr(p.price)}</td><td className="mono">{omr(p.price - p.cost)}</td><td>{p.reorderPoint} {p.unitType}</td><td><StatusPill value={p.active ? 'Active' : 'Inactive'} /></td><td className="table-actions"><button className="row-action" onClick={() => { setEditingProductId(p.id); setProductForm({ productId: p.productId, name: p.name, unitType: p.unitType, cost: String(p.cost), price: String(p.price), stock: String(p.stock), reorderPoint: String(p.reorderPoint) }); setShowProduct(true); }}>Edit</button><button className="row-action" onClick={() => { setAdjustTarget(p.productId); setAdjustForm({ quantityChange: '', reason: '' }); }}>Adjust stock</button><button className="row-action" onClick={() => update.mutate({ id: p.id, data: { active: !p.active } }, { onSuccess: refresh })}>{p.active ? 'Pause' : 'Activate'}</button></td></tr>;
+      })}</tbody></TableWrap> : <EmptyState title="No products found" detail={search ? 'Try a different product name or ID.' : 'Add your catalog to track actual stock and margins.'} action={!search ? <Button onClick={() => setShowProduct(true)}><Plus size={15} />Add product</Button> : undefined} />}
+    </section>
+    {adjustTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setAdjustTarget(''); }}><section className="modal panel" role="dialog" aria-modal="true"><div className="panel-heading"><div><span className="eyebrow">STOCK CORRECTION</span><h2 className="display">Adjust quantity</h2><p>{products.find((p) => p.productId === adjustTarget)?.name}</p></div><button className="icon-btn" onClick={() => setAdjustTarget('')} aria-label="Close"><X size={17} /></button></div><form onSubmit={submitAdjustment} className="modal-form"><Field label="Change quantity" hint="Use a negative value to remove stock"><Input type="number" step="any" value={adjustForm.quantityChange} onChange={(e) => setAdjustForm((f) => ({ ...f, quantityChange: e.target.value }))} required placeholder="e.g. 12 or -2" data-testid="input-adjustment-quantity" /></Field><Field label="Reason"><Input value={adjustForm.reason} onChange={(e) => setAdjustForm((f) => ({ ...f, reason: e.target.value }))} required placeholder="Count correction, damaged stock…" data-testid="input-adjustment-reason" /></Field>{adjust.isError && <p className="form-error">Could not adjust stock. Please retry.</p>}<div className="modal-actions"><Button variant="outline" onClick={() => setAdjustTarget('')}>Cancel</Button><Button type="submit" disabled={adjust.isPending}>{adjust.isPending ? 'Saving…' : 'Save correction'}</Button></div></form></section></div>}
+  </div>;
+}
+
+function CustomersPage() {
+  const q = useGetCustomers();
+  const qc = useQueryClient();
+  const create = useCreateCustomer();
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ name: '', phone: '', location: '' });
+  const customers = q.data || [];
+  const filtered = customers.filter((c) => `${c.name} ${c.phone || ''} ${c.location || ''}`.toLowerCase().includes(search.toLowerCase()));
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    create.mutate({ data: { name: form.name.trim(), phone: form.phone || null, location: form.location || null } }, { onSuccess: async () => { await qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() }); setForm({ name: '', phone: '', location: '' }); setAdding(false); } });
+  };
+  return <div className="page-enter">
+    <PageHeading eyebrow="RELATIONSHIPS" title="Customers" detail="A useful history of the people and businesses you serve." action={<Button onClick={() => setAdding((v) => !v)}><Plus size={16} />Add customer</Button>} />
+    <div className="customer-kpis"><div><span>Customer relationships</span><strong>{customers.length}</strong></div><div><span>Returning customers</span><strong>{customers.filter((c) => c.invoiceCount > 1).length}</strong></div><div><span>Total customer sales</span><strong>{omr(customers.reduce((sum, c) => sum + c.totalSpent, 0))}</strong></div></div>
+    {adding && <section className="panel inline-form-panel"><div className="panel-heading"><div><span className="eyebrow">NEW RELATIONSHIP</span><h2 className="display">Add a customer</h2></div><button className="icon-btn" onClick={() => setAdding(false)} aria-label="Close customer form"><X size={17} /></button></div><form onSubmit={submit} className="customer-form"><Field label="Name"><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required placeholder="Customer or business name" data-testid="input-new-customer-name" /></Field><Field label="Phone"><Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="+968 ..." /></Field><Field label="Location"><Input value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} placeholder="Area, city" /></Field><Button type="submit" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Save customer'}</Button></form>{create.isError && <p className="form-error">Customer could not be saved. Try again.</p>}</section>}
+    <section className="panel list-panel"><div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, phone or location" data-testid="input-search-customers" /></label><span className="result-count">{filtered.length} customers</span></div>
+      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : filtered.length ? <TableWrap><thead><tr><th>Customer</th><th>Location</th><th>Invoices</th><th>Lifetime sales</th><th>Average order</th></tr></thead><tbody>{filtered.map((c) => <tr key={c.id}><td><div className="customer-cell"><span className="customer-initials">{c.name.trim().split(/\s+/).slice(0, 2).map((n) => n[0]).join('').toUpperCase()}</span><div><strong>{c.name}</strong><small className="cell-sub">{c.phone || 'No phone on file'}</small></div></div></td><td>{c.location ? <span className="location-text"><MapPin size={13} />{c.location}</span> : '—'}</td><td className="mono">{c.invoiceCount}</td><td className="mono">{omr(c.totalSpent)}</td><td className="mono">{omr(c.invoiceCount ? c.totalSpent / c.invoiceCount : 0)}</td></tr>)}</tbody></TableWrap> : <EmptyState title="No customers found" detail={search ? 'Try another search.' : 'Customers are saved automatically from invoices, or add one here.'} action={!search ? <Button onClick={() => setAdding(true)}><Plus size={15} />Add a customer</Button> : undefined} />}</section>
+  </div>;
+}
+
+function PurchasesPage() {
+  const q = useGetPurchases();
+  const productsQ = useGetProducts();
+  const qc = useQueryClient();
+  const create = useCreatePurchase();
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
+  const [form, setForm] = useState({ productId: '', supplier: '', quantity: '', unitCost: '', shippingCost: '0', status: 'Received' as 'Pending' | 'In Transit' | 'Received' });
+  const purchases = q.data || [];
+  const filtered = purchases.filter((p) => `${p.number} ${p.productName} ${p.supplier || ''}`.toLowerCase().includes(search.toLowerCase()));
+  const totalSpend = purchases.reduce((sum, p) => sum + p.totalCost, 0);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    create.mutate({ data: { productId: form.productId, supplier: form.supplier, quantity: Number(form.quantity), unitCost: Number(form.unitCost), shippingCost: Number(form.shippingCost), status: form.status } }, { onSuccess: async () => { await Promise.all([qc.invalidateQueries({ queryKey: getGetPurchasesQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() })]); setAdding(false); setForm({ productId: '', supplier: '', quantity: '', unitCost: '', shippingCost: '0', status: 'Received' }); } });
+  };
+  return <div className="page-enter">
+    <PageHeading eyebrow="SUPPLY & STOCK" title="Purchases" detail="Record incoming stock and supplier costs." action={<Button onClick={() => setAdding((v) => !v)}><Plus size={16} />Record purchase</Button>} />
+    <div className="purchase-kpis"><div><span>Recorded purchases</span><strong>{purchases.length}</strong></div><div><span>Purchase spend</span><strong>{omr(totalSpend)}</strong></div><div><span>Awaiting receipt</span><strong>{purchases.filter((p) => p.status !== 'Received').length}</strong></div></div>
+    {adding && <section className="panel inline-form-panel"><div className="panel-heading"><div><span className="eyebrow">SUPPLY RECORD</span><h2 className="display">Record a purchase</h2><p>Received purchases update the stock ledger.</p></div><button className="icon-btn" onClick={() => setAdding(false)} aria-label="Close purchase form"><X size={17} /></button></div><form onSubmit={submit} className="purchase-form">
+      <Field label="Product"><Select value={form.productId} onChange={(e) => { const product = productsQ.data?.find((p) => p.productId === e.target.value); setForm((f) => ({ ...f, productId: e.target.value, unitCost: product ? String(product.cost) : f.unitCost })); }} required data-testid="select-purchase-product"><option value="">Select product</option>{(productsQ.data || []).filter((p) => p.active).map((p) => <option key={p.id} value={p.productId}>{p.name} · {p.stock} {p.unitType} on hand</option>)}</Select></Field>
+      <Field label="Supplier"><Input value={form.supplier} onChange={(e) => setForm((f) => ({ ...f, supplier: e.target.value }))} placeholder="Supplier name" /></Field>
+      <Field label="Quantity"><Input type="number" min="0.01" step="any" value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} required placeholder="0" /></Field>
+      <Field label="Unit cost (OMR)"><Input type="number" min="0" step="0.001" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: e.target.value }))} required placeholder="0.000" /></Field>
+      <Field label="Shipping cost (OMR)"><Input type="number" min="0" step="0.001" value={form.shippingCost} onChange={(e) => setForm((f) => ({ ...f, shippingCost: e.target.value }))} /></Field>
+      <Field label="Status"><Select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as typeof f.status }))}><option>Received</option><option>In Transit</option><option>Pending</option></Select></Field>
+      <div className="purchase-total"><span>Purchase total</span><b className="mono">{omr(Number(form.quantity || 0) * Number(form.unitCost || 0) + Number(form.shippingCost || 0))}</b></div>
+      <Button type="submit" disabled={create.isPending || !form.productId}>{create.isPending ? 'Saving…' : 'Save purchase'}</Button></form>{create.isError && <p className="form-error">Purchase could not be saved. Check the values and retry.</p>}</section>}
+    <section className="panel list-panel"><div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search product, supplier or reference" data-testid="input-search-purchases" /></label><span className="result-count">{filtered.length} records</span></div>
+      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : filtered.length ? <TableWrap><thead><tr><th>Reference</th><th>Product</th><th>Supplier</th><th>Date</th><th>Quantity</th><th>Status</th><th className="align-right">Total cost</th></tr></thead><tbody>{filtered.map((p) => <tr key={p.id}><td className="mono strong-text">{p.number}</td><td><strong>{p.productName}</strong><small className="cell-sub mono">{p.productId}</small></td><td>{p.supplier || '—'}</td><td>{dateLabel(p.date)}</td><td className="mono">{p.quantity}</td><td><StatusPill value={p.status} /></td><td className="align-right mono">{omr(p.totalCost)}</td></tr>)}</tbody></TableWrap> : <EmptyState title="No purchases recorded" detail={search ? 'Try a different search.' : 'Record incoming stock to keep your on-hand quantities accurate.'} action={!search ? <Button onClick={() => setAdding(true)}><Plus size={15} />Record a purchase</Button> : undefined} />}</section>
+  </div>;
+}
+
+export default App;

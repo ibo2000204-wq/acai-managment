@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Açaí Business Manager"
+description = "A business app for Açaí Distribution to create and save customer invoices, manage products, stock and purchases, and track sales, outstanding payments, and gross profit in OMR."
+version = "1.0.0"
+id = "artifacts/acai-manager"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19556
+
+[services.development]
+run = "pnpm --filter @workspace/acai-manager run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/acai-manager", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/acai-manager/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19556"
+BASE_PATH = "/"

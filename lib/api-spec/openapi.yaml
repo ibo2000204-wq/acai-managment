@@ -1,22 +1,19 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Açaí business operations API
 servers:
   - url: /api
-    description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: business
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +21,235 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [business]
+      summary: Get dashboard metrics and trends
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dashboard"
+  /products:
+    get:
+      operationId: getProducts
+      tags: [business]
+      summary: List products and current stock
+      responses:
+        "200":
+          description: Products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Product"
+    post:
+      operationId: createProduct
+      tags: [business]
+      summary: Add a product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+  /products/{id}:
+    patch:
+      operationId: updateProduct
+      tags: [business]
+      summary: Update product details
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductUpdate"
+      responses:
+        "200":
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+  /customers:
+    get:
+      operationId: getCustomers
+      tags: [business]
+      summary: List customers
+      responses:
+        "200":
+          description: Customers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Customer"
+    post:
+      operationId: createCustomer
+      tags: [business]
+      summary: Add a customer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerInput"
+      responses:
+        "201":
+          description: Customer created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+  /invoices:
+    get:
+      operationId: getInvoices
+      tags: [business]
+      summary: List invoices
+      parameters:
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [all, paid, unpaid, overdue]
+      responses:
+        "200":
+          description: Invoices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invoice"
+    post:
+      operationId: createInvoice
+      tags: [business]
+      summary: Create and save an invoice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceInput"
+      responses:
+        "201":
+          description: Invoice created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+  /invoices/{id}:
+    get:
+      operationId: getInvoice
+      tags: [business]
+      summary: Get invoice details
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Invoice detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+    patch:
+      operationId: updateInvoice
+      tags: [business]
+      summary: Update invoice statuses or notes
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceUpdate"
+      responses:
+        "200":
+          description: Invoice updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invoice"
+  /purchases:
+    get:
+      operationId: getPurchases
+      tags: [business]
+      summary: List purchases
+      responses:
+        "200":
+          description: Purchases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Purchase"
+    post:
+      operationId: createPurchase
+      tags: [business]
+      summary: Record a stock purchase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PurchaseInput"
+      responses:
+        "201":
+          description: Purchase recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Purchase"
+  /inventory/adjustments:
+    post:
+      operationId: adjustInventory
+      tags: [business]
+      summary: Record a stock correction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InventoryAdjustmentInput"
+      responses:
+        "201":
+          description: Adjustment recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryAdjustment"
 components:
   schemas:
     HealthStatus:
@@ -31,6 +257,180 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
-
+      required: [status]
+    Product:
+      type: object
+      required: [id, productId, name, unitType, cost, price, stock, reorderPoint, active]
+      properties:
+        id: { type: integer }
+        productId: { type: string }
+        name: { type: string }
+        unitType: { type: string }
+        cost: { type: number }
+        price: { type: number }
+        stock: { type: number }
+        reorderPoint: { type: number }
+        active: { type: boolean }
+    ProductInput:
+      type: object
+      required: [productId, name, unitType, cost, price, stock, reorderPoint]
+      properties:
+        productId: { type: string }
+        name: { type: string }
+        unitType: { type: string }
+        cost: { type: number }
+        price: { type: number }
+        stock: { type: number }
+        reorderPoint: { type: number }
+    ProductUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        unitType: { type: string }
+        cost: { type: number }
+        price: { type: number }
+        reorderPoint: { type: number }
+        active: { type: boolean }
+    Customer:
+      type: object
+      required: [id, name, phone, location, invoiceCount, totalSpent]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        phone: { type: ["string", "null"] }
+        location: { type: ["string", "null"] }
+        invoiceCount: { type: integer }
+        totalSpent: { type: number }
+    CustomerInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        phone: { type: ["string", "null"] }
+        location: { type: ["string", "null"] }
+    InvoiceLine:
+      type: object
+      required: [id, productId, productName, unitType, quantity, unitPrice, unitCost, lineTotal]
+      properties:
+        id: { type: integer }
+        productId: { type: string }
+        productName: { type: string }
+        unitType: { type: string }
+        quantity: { type: number }
+        unitPrice: { type: number }
+        unitCost: { type: number }
+        lineTotal: { type: number }
+    InvoiceLineInput:
+      type: object
+      required: [productId, quantity]
+      properties:
+        productId: { type: string }
+        quantity: { type: number, exclusiveMinimum: 0 }
+        unitPrice: { type: number, minimum: 0 }
+    Invoice:
+      type: object
+      required: [id, number, date, customerName, customerPhone, customerLocation, paymentStatus, deliveryStatus, notes, currency, total, cost, profit, items]
+      properties:
+        id: { type: integer }
+        number: { type: string }
+        date: { type: string, format: date }
+        customerName: { type: string }
+        customerPhone: { type: ["string", "null"] }
+        customerLocation: { type: ["string", "null"] }
+        paymentStatus: { type: string, enum: [Paid, Unpaid, Overdue] }
+        deliveryStatus: { type: string, enum: [Pending, "Out for Delivery", Delivered] }
+        notes: { type: string }
+        currency: { type: string }
+        total: { type: number }
+        cost: { type: number }
+        profit: { type: number }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceLine" }
+    InvoiceInput:
+      type: object
+      required: [customerName, items, paymentStatus, deliveryStatus]
+      properties:
+        customerName: { type: string, minLength: 1 }
+        customerPhone: { type: ["string", "null"] }
+        customerLocation: { type: ["string", "null"] }
+        paymentStatus: { type: string, enum: [Paid, Unpaid, Overdue] }
+        deliveryStatus: { type: string, enum: [Pending, "Out for Delivery", Delivered] }
+        notes: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/InvoiceLineInput" }
+    InvoiceUpdate:
+      type: object
+      properties:
+        paymentStatus: { type: string, enum: [Paid, Unpaid, Overdue] }
+        deliveryStatus: { type: string, enum: [Pending, "Out for Delivery", Delivered] }
+        notes: { type: string }
+    Purchase:
+      type: object
+      required: [id, number, date, productId, productName, supplier, quantity, unitCost, shippingCost, totalCost, status]
+      properties:
+        id: { type: integer }
+        number: { type: string }
+        date: { type: string, format: date }
+        productId: { type: string }
+        productName: { type: string }
+        supplier: { type: ["string", "null"] }
+        quantity: { type: number }
+        unitCost: { type: number }
+        shippingCost: { type: number }
+        totalCost: { type: number }
+        status: { type: string, enum: [Pending, "In Transit", Received] }
+    PurchaseInput:
+      type: object
+      required: [productId, quantity, unitCost, shippingCost, status]
+      properties:
+        productId: { type: string }
+        supplier: { type: string }
+        quantity: { type: number, exclusiveMinimum: 0 }
+        unitCost: { type: number, minimum: 0 }
+        shippingCost: { type: number, minimum: 0 }
+        status: { type: string, enum: [Pending, "In Transit", Received] }
+    InventoryAdjustment:
+      type: object
+      required: [id, productId, productName, quantityChange, reason, date]
+      properties:
+        id: { type: integer }
+        productId: { type: string }
+        productName: { type: string }
+        quantityChange: { type: number }
+        reason: { type: string }
+        date: { type: string, format: date }
+    InventoryAdjustmentInput:
+      type: object
+      required: [productId, quantityChange, reason]
+      properties:
+        productId: { type: string }
+        quantityChange: { type: number, not: { type: number, const: 0 } }
+        reason: { type: string, minLength: 1 }
+    MonthlyMetric:
+      type: object
+      required: [month, revenue, profit]
+      properties:
+        month: { type: string }
+        revenue: { type: number }
+        profit: { type: number }
+    Dashboard:
+      type: object
+      required: [revenue, grossProfit, paidRevenue, unpaidTotal, unitsSold, lowStockCount, productCount, invoiceCount, monthly, recentInvoices]
+      properties:
+        revenue: { type: number }
+        grossProfit: { type: number }
+        paidRevenue: { type: number }
+        unpaidTotal: { type: number }
+        unitsSold: { type: number }
+        lowStockCount: { type: integer }
+        productCount: { type: integer }
+        invoiceCount: { type: integer }
+        monthly:
+          type: array
+          items: { $ref: "#/components/schemas/MonthlyMetric" }
+        recentInvoices:
+          type: array
+          items: { $ref: "#/components/schemas/Invoice" }
