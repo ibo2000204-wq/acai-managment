@@ -1,0 +1,1 @@
+- [Business data baseline](business-data-baseline.md) — sales begin October 24; user enters stock and purchases manually; retain customer identities.

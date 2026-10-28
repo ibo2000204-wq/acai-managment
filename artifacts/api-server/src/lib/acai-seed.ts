@@ -6,9 +6,10 @@ import {
   invoicesTable,
   productsTable,
   purchasesTable,
+  inventoryAdjustmentsTable,
 } from "@workspace/db";
 import { logger } from "./logger";
-import importedData from "../data/acai-import.json";
+import { initialAcaiData, inventoryResetReason } from "./acai-import-policy";
 
 type ImportedItem = {
   productCode: string;
@@ -60,12 +61,14 @@ type SeedData = {
   }>;
 };
 
-const seedData = importedData as SeedData;
+const seedData = initialAcaiData as SeedData;
 
 export async function seedAcaiData(): Promise<void> {
   const [{ value: existingProducts }] = await db
     .select({ value: count() })
     .from(productsTable);
+  // Initial import only. Never restore intentionally removed business records.
+  if (existingProducts > 0) return;
   let importedInvoices = 0;
   let importedPurchases = 0;
 
@@ -120,6 +123,20 @@ export async function seedAcaiData(): Promise<void> {
         })),
       );
       await tx.insert(invoiceItemsTable).values(items);
+      const historicalUnits = new Map<string, number>();
+      for (const item of items) {
+        historicalUnits.set(item.productCode, (historicalUnits.get(item.productCode) ?? 0) + item.quantity);
+      }
+      const resets = seedData.products
+        .filter((product) => historicalUnits.has(product.productCode))
+        .map((product) => ({
+          productCode: product.productCode,
+          productName: product.name,
+          quantityChange: historicalUnits.get(product.productCode)!,
+          reason: inventoryResetReason,
+          date: "2026-10-28",
+        }));
+      if (resets.length > 0) await tx.insert(inventoryAdjustmentsTable).values(resets);
       importedInvoices = savedInvoices.length;
     }
 

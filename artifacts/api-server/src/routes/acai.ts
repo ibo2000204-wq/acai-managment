@@ -1,5 +1,6 @@
 import { count, desc, eq, ilike, or, sum } from "drizzle-orm";
 import { Router, type IRouter } from "express";
+import { canonicalCustomerName, customerNameKey } from "../lib/customer-names";
 import {
   db,
   customersTable,
@@ -286,10 +287,10 @@ router.post("/customers", async (req, res): Promise<void> => {
     errorResponse(res, parsed.error.message);
     return;
   }
-  const normalizedName = parsed.data.name.trim();
+  const normalizedName = canonicalCustomerName(parsed.data.name);
   const existingCustomers = await db.select().from(customersTable);
   const match = existingCustomers.find(
-    (customer) => customer.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+    (customer) => customerNameKey(customer.name) === customerNameKey(normalizedName),
   );
   if (match) {
     errorResponse(res, "A customer with that name already exists.");
@@ -365,10 +366,10 @@ router.post("/invoices", async (req, res): Promise<void> => {
         lineTotal: item.quantity * unitPrice,
       };
     });
-    const customerName = parsed.data.customerName.trim();
+    const customerName = canonicalCustomerName(parsed.data.customerName);
     const knownCustomers = await tx.select().from(customersTable);
     const customer = knownCustomers.find(
-      (row) => row.name.toLocaleLowerCase() === customerName.toLocaleLowerCase(),
+      (row) => customerNameKey(row.name) === customerNameKey(customerName),
     );
     let customerId = customer?.id ?? null;
     if (!customer) {
