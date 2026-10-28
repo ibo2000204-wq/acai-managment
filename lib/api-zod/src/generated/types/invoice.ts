@@ -7,6 +7,7 @@
  */
 import type { InvoiceDeliveryStatus } from './invoiceDeliveryStatus';
 import type { InvoiceLine } from './invoiceLine';
+import type { InvoicePaymentMethod } from './invoicePaymentMethod';
 import type { InvoicePaymentStatus } from './invoicePaymentStatus';
 
 export interface Invoice {
@@ -19,6 +20,8 @@ export interface Invoice {
   /** @nullable */
   customerLocation: string | null;
   paymentStatus: InvoicePaymentStatus;
+  /** @nullable */
+  paymentMethod?: InvoicePaymentMethod;
   deliveryStatus: InvoiceDeliveryStatus;
   notes: string;
   currency: string;

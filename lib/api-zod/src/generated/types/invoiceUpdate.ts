@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { InvoiceUpdateDeliveryStatus } from './invoiceUpdateDeliveryStatus';
+import type { InvoiceUpdatePaymentMethod } from './invoiceUpdatePaymentMethod';
 import type { InvoiceUpdatePaymentStatus } from './invoiceUpdatePaymentStatus';
 
 export interface InvoiceUpdate {
@@ -15,6 +16,8 @@ export interface InvoiceUpdate {
      */
   date?: string;
   paymentStatus?: InvoiceUpdatePaymentStatus;
+  /** @nullable */
+  paymentMethod?: InvoiceUpdatePaymentMethod;
   deliveryStatus?: InvoiceUpdateDeliveryStatus;
   notes?: string;
 }

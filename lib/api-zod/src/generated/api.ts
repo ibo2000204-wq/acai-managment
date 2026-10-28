@@ -41,6 +41,7 @@ export const GetDashboardResponse = zod.object({
   "customerPhone": zod.string().nullable(),
   "customerLocation": zod.string().nullable(),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string(),
   "currency": zod.string(),
@@ -185,6 +186,7 @@ export const GetInvoicesResponseItem = zod.object({
   "customerPhone": zod.string().nullable(),
   "customerLocation": zod.string().nullable(),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string(),
   "currency": zod.string(),
@@ -223,6 +225,7 @@ export const CreateInvoiceBody = zod.object({
   "customerPhone": zod.string().nullish(),
   "customerLocation": zod.string().nullish(),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string().optional(),
   "items": zod.array(zod.object({
@@ -240,6 +243,7 @@ export const CreateInvoiceResponse = zod.object({
   "customerPhone": zod.string().nullable(),
   "customerLocation": zod.string().nullable(),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string(),
   "currency": zod.string(),
@@ -274,6 +278,7 @@ export const GetInvoiceResponse = zod.object({
   "customerPhone": zod.string().nullable(),
   "customerLocation": zod.string().nullable(),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string(),
   "currency": zod.string(),
@@ -306,6 +311,7 @@ export const updateInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 export const UpdateInvoiceBody = zod.object({
   "date": zod.string().regex(updateInvoiceBodyDateRegExp).optional().describe('Invoice calendar date (YYYY-MM-DD).'),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']).optional(),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']).optional(),
   "notes": zod.string().optional()
 })
@@ -318,6 +324,7 @@ export const UpdateInvoiceResponse = zod.object({
   "customerPhone": zod.string().nullable(),
   "customerLocation": zod.string().nullable(),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']),
+  "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string(),
   "currency": zod.string(),

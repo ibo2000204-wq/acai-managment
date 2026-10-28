@@ -41,6 +41,7 @@ export const invoicesTable = pgTable("acai_invoices", {
   customerPhone: text("customer_phone"),
   customerLocation: text("customer_location"),
   paymentStatus: text("payment_status").notNull().default("Unpaid"),
+  paymentMethod: text("payment_method"),
   deliveryStatus: text("delivery_status").notNull().default("Pending"),
   notes: text("notes").notNull().default(""),
   currency: text("currency").notNull().default("OMR"),

@@ -88,6 +88,17 @@ export const InvoicePaymentStatus = {
   Overdue: 'Overdue',
 } as const;
 
+/**
+ * @nullable
+ */
+export type InvoicePaymentMethod = typeof InvoicePaymentMethod[keyof typeof InvoicePaymentMethod] | null;
+
+
+export const InvoicePaymentMethod = {
+  Cash: 'Cash',
+  Bank_Transfer: 'Bank Transfer',
+} as const;
+
 export type InvoiceDeliveryStatus = typeof InvoiceDeliveryStatus[keyof typeof InvoiceDeliveryStatus];
 
 
@@ -107,6 +118,8 @@ export interface Invoice {
   /** @nullable */
   customerLocation: string | null;
   paymentStatus: InvoicePaymentStatus;
+  /** @nullable */
+  paymentMethod?: InvoicePaymentMethod;
   deliveryStatus: InvoiceDeliveryStatus;
   notes: string;
   currency: string;
@@ -123,6 +136,17 @@ export const InvoiceInputPaymentStatus = {
   Paid: 'Paid',
   Unpaid: 'Unpaid',
   Overdue: 'Overdue',
+} as const;
+
+/**
+ * @nullable
+ */
+export type InvoiceInputPaymentMethod = typeof InvoiceInputPaymentMethod[keyof typeof InvoiceInputPaymentMethod] | null;
+
+
+export const InvoiceInputPaymentMethod = {
+  Cash: 'Cash',
+  Bank_Transfer: 'Bank Transfer',
 } as const;
 
 export type InvoiceInputDeliveryStatus = typeof InvoiceInputDeliveryStatus[keyof typeof InvoiceInputDeliveryStatus];
@@ -147,6 +171,8 @@ export interface InvoiceInput {
   /** @nullable */
   customerLocation?: string | null;
   paymentStatus: InvoiceInputPaymentStatus;
+  /** @nullable */
+  paymentMethod?: InvoiceInputPaymentMethod;
   deliveryStatus: InvoiceInputDeliveryStatus;
   notes?: string;
   /** @minItems 1 */
@@ -160,6 +186,17 @@ export const InvoiceUpdatePaymentStatus = {
   Paid: 'Paid',
   Unpaid: 'Unpaid',
   Overdue: 'Overdue',
+} as const;
+
+/**
+ * @nullable
+ */
+export type InvoiceUpdatePaymentMethod = typeof InvoiceUpdatePaymentMethod[keyof typeof InvoiceUpdatePaymentMethod] | null;
+
+
+export const InvoiceUpdatePaymentMethod = {
+  Cash: 'Cash',
+  Bank_Transfer: 'Bank Transfer',
 } as const;
 
 export type InvoiceUpdateDeliveryStatus = typeof InvoiceUpdateDeliveryStatus[keyof typeof InvoiceUpdateDeliveryStatus];
@@ -178,6 +215,8 @@ export interface InvoiceUpdate {
      */
   date?: string;
   paymentStatus?: InvoiceUpdatePaymentStatus;
+  /** @nullable */
+  paymentMethod?: InvoiceUpdatePaymentMethod;
   deliveryStatus?: InvoiceUpdateDeliveryStatus;
   notes?: string;
 }

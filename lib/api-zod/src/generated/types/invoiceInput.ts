@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { InvoiceInputDeliveryStatus } from './invoiceInputDeliveryStatus';
+import type { InvoiceInputPaymentMethod } from './invoiceInputPaymentMethod';
 import type { InvoiceInputPaymentStatus } from './invoiceInputPaymentStatus';
 import type { InvoiceLineInput } from './invoiceLineInput';
 
@@ -22,6 +23,8 @@ export interface InvoiceInput {
   /** @nullable */
   customerLocation?: string | null;
   paymentStatus: InvoiceInputPaymentStatus;
+  /** @nullable */
+  paymentMethod?: InvoiceInputPaymentMethod;
   deliveryStatus: InvoiceInputDeliveryStatus;
   notes?: string;
   /** @minItems 1 */

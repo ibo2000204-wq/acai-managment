@@ -109,6 +109,7 @@ function mapInvoice(invoice: InvoiceRow, items: InvoiceItemRow[]) {
     customerPhone: invoice.customerPhone,
     customerLocation: invoice.customerLocation,
     paymentStatus: invoice.paymentStatus as "Paid" | "Unpaid" | "Overdue",
+    paymentMethod: invoice.paymentMethod as "Cash" | "Bank Transfer" | null,
     deliveryStatus: invoice.deliveryStatus as "Pending" | "Out for Delivery" | "Delivered",
     notes: invoice.notes,
     currency: invoice.currency,
@@ -418,6 +419,7 @@ router.post("/invoices", async (req, res): Promise<void> => {
         customerPhone: parsed.data.customerPhone ?? customer?.phone ?? null,
         customerLocation: parsed.data.customerLocation ?? customer?.location ?? null,
         paymentStatus: parsed.data.paymentStatus,
+        paymentMethod: parsed.data.paymentStatus === "Paid" ? parsed.data.paymentMethod ?? null : null,
         deliveryStatus: parsed.data.deliveryStatus,
         notes: parsed.data.notes ?? "",
         currency: "OMR",
@@ -470,6 +472,9 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
     .set({
       ...(parsed.data.date !== undefined ? { date: parsed.data.date } : {}),
       ...(parsed.data.paymentStatus !== undefined ? { paymentStatus: parsed.data.paymentStatus } : {}),
+      ...(parsed.data.paymentStatus !== undefined && parsed.data.paymentStatus !== "Paid"
+        ? { paymentMethod: null }
+        : parsed.data.paymentMethod !== undefined ? { paymentMethod: parsed.data.paymentMethod } : {}),
       ...(parsed.data.deliveryStatus !== undefined ? { deliveryStatus: parsed.data.deliveryStatus } : {}),
       ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
     })

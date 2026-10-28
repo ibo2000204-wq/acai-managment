@@ -1,4 +1,6 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { invoiceCompany, invoicePaymentLabel } from '@/lib/invoice-company';
+import { useInvoicePdf } from '@/hooks/use-invoice-pdf';
 import type * as React from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -192,6 +194,7 @@ function NewInvoicePage() {
   const [location, setCustomerLocation] = useState('');
   const [lines, setLines] = useState<DraftLine[]>([{ productId: '', quantity: '1', unitPrice: '' }]);
   const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Overdue'>('Unpaid');
+  const [paymentMethod, setPaymentMethod] = useState<'' | 'Cash' | 'Bank Transfer'>('');
   const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>('Pending');
   const [notes, setNotes] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(today);
@@ -210,7 +213,7 @@ function NewInvoicePage() {
     if (!canSubmit) return;
     createInvoice.mutate({ data: {
       customerName: resolvedName.trim(), customerPhone: resolvedPhone || null, customerLocation: resolvedLocation || null,
-      paymentStatus, deliveryStatus, notes, date: invoiceDate,
+      paymentStatus, paymentMethod: paymentStatus === 'Paid' ? paymentMethod || null : null, deliveryStatus, notes, date: invoiceDate,
       items: normalized.map((l) => ({ productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
     } }, { onSuccess: async (invoice) => {
       await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() })]);
@@ -252,6 +255,7 @@ function NewInvoicePage() {
           <div className="section-title"><span className="section-index">03</span><div><h2 className="display">Fulfilment & payment</h2><p>Set the starting status for this invoice.</p></div></div>
           <div className="field-grid">
             <Field label="Payment status"><Select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as typeof paymentStatus)}><option>Unpaid</option><option>Paid</option><option>Overdue</option></Select></Field>
+            {paymentStatus === 'Paid' && <Field label="Payment method"><Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)} data-testid="select-new-payment-method"><option value="">Not specified</option><option>Cash</option><option>Bank Transfer</option></Select></Field>}
             <Field label="Delivery status"><Select value={deliveryStatus} onChange={(e) => setDeliveryStatus(e.target.value as typeof deliveryStatus)}><option>Pending</option><option>Out for Delivery</option><option>Delivered</option></Select></Field>
             <Field label="Order notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="control textarea" placeholder="Optional details for your records" /></Field>
           </div>
@@ -278,6 +282,8 @@ function InvoiceDetailPage() {
   const update = useUpdateInvoice();
   const [dateSaved, setDateSaved] = useState(false);
   const invoice = q.data;
+  const receiptRef = useRef<HTMLElement>(null);
+  const pdf = useInvoicePdf(receiptRef, invoice);
   if (q.isLoading) return <><PageHeading eyebrow="SALES RECORD" title="Invoice details" /><LoadingRows /></>;
   if (q.isError || !invoice) return <ErrorState onRetry={() => q.refetch()} />;
   const refreshInvoice = () => Promise.all([
@@ -291,21 +297,26 @@ function InvoiceDetailPage() {
       : { deliveryStatus: value as 'Pending' | 'Out for Delivery' | 'Delivered' };
     update.mutate({ id, data }, { onSuccess: refreshInvoice });
   };
-  const share = async () => {
-    const text = `Açai Distribution · Invoice ${invoice.number}\\n${invoice.customerName}\\nTotal ${omr(invoice.total)}`;
-    if (navigator.share) await navigator.share({ title: `Invoice ${invoice.number}`, text }).catch(() => undefined);
-    else if (navigator.clipboard) await navigator.clipboard.writeText(text);
-  };
   return <div className="page-enter">
-    <PageHeading eyebrow={`SALES RECORD / ${invoice.number}`} title="Invoice details" detail={`${dateLabel(invoice.date)} · ${invoice.items.length} line${invoice.items.length === 1 ? '' : 's'}`} action={<div className="heading-actions"><Button variant="outline" onClick={() => window.print()}><Printer size={15} />Print</Button><Button variant="outline" onClick={share}><Share2 size={15} />Share</Button></div>} />
+    <PageHeading eyebrow={`SALES RECORD / ${invoice.number}`} title="Invoice details" detail={`${dateLabel(invoice.date)} · ${invoice.items.length} line${invoice.items.length === 1 ? '' : 's'}`} action={<div className="heading-actions"><Button variant="outline" onClick={() => window.print()}><Printer size={15} />Print</Button><Button variant="outline" onClick={pdf.download} disabled={!pdf.ready || update.isPending}><FileText size={15} />{!pdf.ready && !pdf.error ? 'Preparing PDF…' : 'Download PDF'}</Button><Button onClick={() => void pdf.share()} disabled={!pdf.ready || pdf.sharing || update.isPending}><Share2 size={15} />{pdf.sharing ? 'Sharing…' : 'Share PDF'}</Button></div>} />
+    {pdf.error && <div className="pdf-feedback no-print" role="alert"><span>{pdf.error}</span><Button variant="outline" onClick={pdf.retry}>Retry PDF</Button></div>}
+    {pdf.message && <p className="pdf-feedback no-print" role="status">{pdf.message}</p>}
     <div className="detail-layout">
-      <section className="panel invoice-receipt print-area">
-         <div className="receipt-brand"><div className="brand-mark light"><span /><span /><span /></div><div><b>AÇAI DISTRIBUTION</b><small>OMAN · WHOLESALE & DISTRIBUTION</small><small className="receipt-legal">Al Somhan Integrated · Muscat, Al Rusayl · CR 1368076 · +968 9800 3031</small></div><span className="receipt-tag">TAX INVOICE</span></div>
+      <section className="panel invoice-receipt print-area" ref={receiptRef}>
+         <div className="receipt-brand"><div className="brand-mark light"><span /><span /><span /></div><div><b>{invoiceCompany.brand}</b><small>{invoiceCompany.tagline}</small><div className="receipt-company"><strong>{invoiceCompany.legalName}</strong><span>{invoiceCompany.address}</span><span>{invoiceCompany.registration}</span><span>{invoiceCompany.phone}</span></div></div><span className="receipt-tag">INVOICE</span></div>
         <div className="receipt-meta"><div><small>INVOICE NUMBER</small><strong className="mono">{invoice.number}</strong></div><div><small>DATE ISSUED</small><strong>{dateLabel(invoice.date)}</strong></div><div><small>CURRENCY</small><strong>{invoice.currency || 'OMR'}</strong></div></div>
         <div className="receipt-customer"><span className="eyebrow">BILLED TO</span><strong>{invoice.customerName}</strong><small>{invoice.customerPhone || '—'}{invoice.customerLocation ? ` · ${invoice.customerLocation}` : ''}</small></div>
+        <div className="receipt-payment"><span className="eyebrow">PAYMENT</span><strong>{invoicePaymentLabel(invoice.paymentStatus, invoice.paymentMethod)}</strong></div>
         <TableWrap><thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th className="align-right">Amount</th></tr></thead><tbody>{invoice.items.map((item) => <tr key={item.id}><td><b>{item.productName}</b><small className="cell-sub">{item.productId}</small></td><td className="mono">{item.quantity} {item.unitType}</td><td className="mono">{omr(item.unitPrice).replace('OMR ', '')}</td><td className="align-right mono">{omr(item.lineTotal)}</td></tr>)}</tbody></TableWrap>
          <div className="receipt-bottom"><div className="receipt-notes"><small>NOTES</small><span>{invoice.notes || 'Thank you for your business.'}</span></div><div className="receipt-grand"><span>Invoice total</span><strong className="display">{omr(invoice.total)}</strong></div></div>
-        <div className="receipt-thanks">AÇAI DISTRIBUTION <span>·</span> MADE FOR GOOD BUSINESS</div>
+        <section className="receipt-payment-options" aria-label="Payment instructions">
+          <span className="eyebrow">PAYMENT OPTIONS</span>
+          <dl>
+            <div><dt>Bank transfer by mobile number</dt><dd className="mono">{invoiceCompany.paymentMobile}</dd></div>
+            <div><dt>{invoiceCompany.bankName} · Account number</dt><dd className="mono">{invoiceCompany.bankAccount}</dd></div>
+          </dl>
+        </section>
+        <div className="receipt-thanks">{invoiceCompany.footer}</div>
       </section>
       <aside className="detail-side">
         <section className="panel status-panel"><div className="panel-heading"><div><span className="eyebrow">WORKFLOW</span><h2 className="display">Invoice status</h2></div><Activity size={17} /></div>
@@ -320,6 +331,7 @@ function InvoiceDetailPage() {
             {dateSaved && <p role="status">Invoice date saved.</p>}
           </form>
           <Field label="Payment"><Select value={invoice.paymentStatus} disabled={update.isPending} onChange={(e) => setStatus('paymentStatus', e.target.value)} data-testid="select-payment-status"><option>Unpaid</option><option>Paid</option><option>Overdue</option></Select></Field>
+          {invoice.paymentStatus === 'Paid' && <Field label="Payment method"><Select value={invoice.paymentMethod || ''} disabled={update.isPending} onChange={(e) => update.mutate({ id, data: { paymentMethod: (e.target.value || null) as 'Cash' | 'Bank Transfer' | null } }, { onSuccess: refreshInvoice })} data-testid="select-payment-method"><option value="">Not specified</option><option>Cash</option><option>Bank Transfer</option></Select></Field>}
           <Field label="Delivery"><Select value={invoice.deliveryStatus} disabled={update.isPending} onChange={(e) => setStatus('deliveryStatus', e.target.value)} data-testid="select-delivery-status"><option>Pending</option><option>Out for Delivery</option><option>Delivered</option></Select></Field>
           {update.isError && <p className="form-error">Status update did not save. Try again.</p>}
           <div className="status-current"><span>Current state</span><div><StatusPill value={invoice.paymentStatus} /><StatusPill value={invoice.deliveryStatus} /></div></div>
