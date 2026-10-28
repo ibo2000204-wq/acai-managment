@@ -5,11 +5,20 @@
  * Açaí business operations API
  * OpenAPI spec version: 0.1.0
  */
+import type { InvoiceLineInput } from './invoiceLineInput';
 import type { InvoiceUpdateDeliveryStatus } from './invoiceUpdateDeliveryStatus';
 import type { InvoiceUpdatePaymentMethod } from './invoiceUpdatePaymentMethod';
 import type { InvoiceUpdatePaymentStatus } from './invoiceUpdatePaymentStatus';
 
 export interface InvoiceUpdate {
+  /** @minLength 1 */
+  customerName?: string;
+  /** @nullable */
+  customerPhone?: string | null;
+  /** @nullable */
+  customerLocation?: string | null;
+  /** @minItems 1 */
+  items?: InvoiceLineInput[];
   /**
      * Invoice calendar date (YYYY-MM-DD).
      * @pattern ^\d{4}-\d{2}-\d{2}$

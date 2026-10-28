@@ -1,4 +1,4 @@
-import { count, desc, eq, ilike, or, sum } from "drizzle-orm";
+import { count, desc, eq, ilike, or, sql, sum } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { canonicalCustomerName, customerNameKey } from "../lib/customer-names";
 import {
@@ -21,6 +21,7 @@ import {
   CreateProductResponse,
   CreatePurchaseBody,
   CreatePurchaseResponse,
+  DeleteInvoiceParams,
   GetCustomersResponse,
   GetDashboardResponse,
   GetInvoiceParams,
@@ -38,6 +39,8 @@ import {
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
+class InvoiceInputError extends Error {}
+const rounded = (value: number) => Math.round((value + Number.EPSILON) * 1000) / 1000;
 
 function validInvoiceDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -70,6 +73,8 @@ async function getProductsWithStock() {
     db
       .select({ productCode: invoiceItemsTable.productCode, quantity: sum(invoiceItemsTable.quantity) })
       .from(invoiceItemsTable)
+      .innerJoin(invoicesTable, eq(invoiceItemsTable.invoiceId, invoicesTable.id))
+      .where(eq(invoicesTable.affectsStock, true))
       .groupBy(invoiceItemsTable.productCode),
     db
       .select({
@@ -116,6 +121,7 @@ function mapInvoice(invoice: InvoiceRow, items: InvoiceItemRow[]) {
     total: invoice.total,
     cost: invoice.cost,
     profit: invoice.profit,
+    affectsStock: invoice.affectsStock,
     items: items.map((item) => ({
       id: item.id,
       productId: item.productCode,
@@ -402,17 +408,24 @@ router.post("/invoices", async (req, res): Promise<void> => {
         })
         .where(eq(customersTable.id, customer.id));
     }
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(701561)`);
+    const sequenceResult = await tx.execute(sql`SELECT nextval('acai_invoice_number_seq') AS value`);
+    const sequence = Number(sequenceResult.rows[0].value);
     const existingNumbers = await tx.select({ number: invoicesTable.invoiceNumber }).from(invoicesTable);
     const maxSequence = existingNumbers.reduce((max, row) => {
       const match = row.number.match(/^INV-(\d+)$/i);
       return Math.max(max, match ? Number(match[1]) : 0);
     }, 0);
+    const nextNumber = Math.max(sequence, maxSequence + 1);
+    if (nextNumber !== sequence) {
+      await tx.execute(sql`SELECT setval('acai_invoice_number_seq', ${nextNumber}, true)`);
+    }
     const total = lineItems.reduce((sumValue, item) => sumValue + item.lineTotal, 0);
     const cost = lineItems.reduce((sumValue, item) => sumValue + item.quantity * item.unitCost, 0);
     const [created] = await tx
       .insert(invoicesTable)
       .values({
-        invoiceNumber: `INV-${String(maxSequence + 1).padStart(3, "0")}`,
+        invoiceNumber: `INV-${String(nextNumber).padStart(3, "0")}`,
         date: parsed.data.date ?? todayInOman(),
         customerId,
         customerName,
@@ -467,25 +480,104 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
     errorResponse(res, "Enter a valid invoice date (YYYY-MM-DD).");
     return;
   }
-  const [updated] = await db
-    .update(invoicesTable)
-    .set({
-      ...(parsed.data.date !== undefined ? { date: parsed.data.date } : {}),
-      ...(parsed.data.paymentStatus !== undefined ? { paymentStatus: parsed.data.paymentStatus } : {}),
-      ...(parsed.data.paymentStatus !== undefined && parsed.data.paymentStatus !== "Paid"
-        ? { paymentMethod: null }
-        : parsed.data.paymentMethod !== undefined ? { paymentMethod: parsed.data.paymentMethod } : {}),
-      ...(parsed.data.deliveryStatus !== undefined ? { deliveryStatus: parsed.data.deliveryStatus } : {}),
-      ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
-    })
-    .where(eq(invoicesTable.id, params.data.id))
-    .returning();
-  if (!updated) {
-    errorResponse(res, "Invoice not found.", 404);
+  if (Object.keys(parsed.data).length === 0) {
+    errorResponse(res, "Choose at least one invoice field to update.");
     return;
   }
-  const items = await db.select().from(invoiceItemsTable).where(eq(invoiceItemsTable.invoiceId, updated.id));
-  res.json(UpdateInvoiceResponse.parse(mapInvoice(updated, items)));
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(invoicesTable)
+        .where(eq(invoicesTable.id, params.data.id)).for("update");
+      if (!existing) return null;
+      const changes: Partial<typeof invoicesTable.$inferInsert> = {
+        ...(parsed.data.date !== undefined ? { date: parsed.data.date } : {}),
+        ...(parsed.data.paymentStatus !== undefined ? { paymentStatus: parsed.data.paymentStatus } : {}),
+        ...(parsed.data.paymentStatus !== undefined && parsed.data.paymentStatus !== "Paid"
+          ? { paymentMethod: null }
+          : parsed.data.paymentMethod !== undefined ? { paymentMethod: parsed.data.paymentMethod } : {}),
+        ...(parsed.data.deliveryStatus !== undefined ? { deliveryStatus: parsed.data.deliveryStatus } : {}),
+        ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+        ...(parsed.data.customerPhone !== undefined ? { customerPhone: parsed.data.customerPhone } : {}),
+        ...(parsed.data.customerLocation !== undefined ? { customerLocation: parsed.data.customerLocation } : {}),
+      };
+      if (parsed.data.customerName !== undefined) {
+        const name = canonicalCustomerName(parsed.data.customerName);
+        if (!name) throw new InvoiceInputError("Enter a customer name.");
+        const customers = await tx.select().from(customersTable);
+        let customer = customers.find((row) => customerNameKey(row.name) === customerNameKey(name));
+        if (!customer) {
+          [customer] = await tx.insert(customersTable).values({
+            name, phone: parsed.data.customerPhone ?? null, location: parsed.data.customerLocation ?? null,
+          }).returning();
+        }
+        changes.customerId = customer.id;
+        changes.customerName = customer.name;
+        if (customer.id !== existing.customerId) {
+          changes.customerPhone = parsed.data.customerPhone !== undefined ? parsed.data.customerPhone : customer.phone;
+          changes.customerLocation = parsed.data.customerLocation !== undefined ? parsed.data.customerLocation : customer.location;
+        }
+      }
+      let items = await tx.select().from(invoiceItemsTable).where(eq(invoiceItemsTable.invoiceId, existing.id));
+      if (parsed.data.items !== undefined) {
+        const products = await tx.select().from(productsTable);
+        const seen = new Set<number>();
+        const lines = parsed.data.items.map((input) => {
+          if (input.id !== undefined && seen.has(input.id)) throw new InvoiceInputError("An invoice line was repeated.");
+          if (input.id !== undefined) seen.add(input.id);
+          const previous = input.id !== undefined ? items.find((item) => item.id === input.id) : undefined;
+          if (input.id !== undefined && !previous) throw new InvoiceInputError("An item does not belong to this invoice. Reload and retry.");
+          const product = products.find((row) => row.productCode === input.productId);
+          const unchangedProduct = previous?.productCode === input.productId;
+          if (!product || (!product.active && !unchangedProduct)) {
+            throw new InvoiceInputError("Choose an active product for each new item.");
+          }
+          const unitPrice = input.unitPrice ?? (unchangedProduct ? previous!.unitPrice : product.price);
+          return {
+            invoiceId: existing.id,
+            productCode: product.productCode,
+            productName: unchangedProduct ? previous!.productName : product.name,
+            unitType: unchangedProduct ? previous!.unitType : product.unitType,
+            quantity: input.quantity,
+            unitPrice,
+            unitCost: unchangedProduct ? previous!.unitCost : product.cost,
+            lineTotal: rounded(input.quantity * unitPrice),
+          };
+        });
+        // Preserve original imported totals/cost snapshots for metadata-only corrections.
+        const sameItems = lines.length === items.length && lines.every((line, index) => {
+          const previous = items.find((item) => item.id === parsed.data.items![index].id);
+          return previous && previous.productCode === line.productCode
+            && previous.quantity === line.quantity && previous.unitPrice === line.unitPrice;
+        });
+        if (!sameItems) {
+          changes.total = rounded(lines.reduce((value, line) => value + line.lineTotal, 0));
+          changes.cost = rounded(lines.reduce((value, line) => value + line.quantity * line.unitCost, 0));
+          changes.profit = rounded(changes.total - changes.cost);
+          await tx.delete(invoiceItemsTable).where(eq(invoiceItemsTable.invoiceId, existing.id));
+          items = await tx.insert(invoiceItemsTable).values(lines).returning();
+        }
+      }
+      const [updated] = Object.keys(changes).length > 0
+        ? await tx.update(invoicesTable).set(changes).where(eq(invoicesTable.id, existing.id)).returning()
+        : [existing];
+      return mapInvoice(updated, items);
+    });
+    if (!result) { errorResponse(res, "Invoice not found.", 404); return; }
+    res.json(UpdateInvoiceResponse.parse(result));
+  } catch (err) {
+    if (err instanceof InvoiceInputError) { errorResponse(res, err.message); return; }
+    throw err;
+  }
+});
+
+router.delete("/invoices/:id", async (req, res): Promise<void> => {
+  const params = DeleteInvoiceParams.safeParse(req.params);
+  if (!params.success) { errorResponse(res, params.error.message); return; }
+  // The database cascades line-item removal; derived stock/reporting updates with it.
+  const removed = await db.delete(invoicesTable).where(eq(invoicesTable.id, params.data.id))
+    .returning({ id: invoicesTable.id });
+  if (removed.length === 0) { errorResponse(res, "Invoice not found.", 404); return; }
+  res.status(204).end();
 });
 
 router.get("/purchases", async (_req, res): Promise<void> => {

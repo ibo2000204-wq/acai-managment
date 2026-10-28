@@ -1,0 +1,16 @@
+---
+name: Invoice correction rules
+description: Financial integrity decisions for editing and deleting saved invoices.
+---
+
+Correcting quantities or selling prices must preserve the original unit cost for an unchanged product. Catalog costs apply only to newly added or changed products.
+
+**Why:** A later catalog cost change must not silently rewrite profit on an earlier sale. Metadata-only corrections must also preserve original imported totals.
+
+**How to apply:** Distinguish original invoice lines from new lines when saving corrections, and recalculate financial totals transactionally when the items actually change.
+
+Invoice numbers must not be recycled after deletion.
+
+**Why:** An invoice may already have been shared with a customer; reusing its number for another sale creates ambiguity.
+
+**How to apply:** Keep allocation monotonic independently of the remaining invoice records, including when the highest-numbered invoice has been deleted.

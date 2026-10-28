@@ -1,3 +1,4 @@
 - [Business data baseline](business-data-baseline.md) — sales begin October 24; user enters stock and purchases manually; retain customer identities.
 - [Calendar date requests](calendar-date-requests.md) — keep editable invoice dates as validated date-only strings, not coerced timestamps.
 - [Customer invoice exports](customer-invoice-exports.md) — customer PDFs must carry the original generator's company and payment details, excluding internal margins.
+- [Invoice correction rules](invoice-corrections.md) — preserve historical cost snapshots and never recycle deleted invoice numbers.

@@ -7,6 +7,11 @@
  */
 
 export interface InvoiceLineInput {
+  /**
+     * Existing line ID when correcting an invoice.
+     * @minimum 1
+     */
+  id?: number;
   productId: string;
   /** @exclusiveMinimum 0 */
   quantity: number;

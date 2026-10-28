@@ -6,7 +6,6 @@ import { canonicalCustomerName, customerNameKey } from "../lib/customer-names";
 import {
   excludedWorkbookInvoiceNumbers,
   initialAcaiData,
-  inventoryResetReason,
   salesStartDate,
 } from "../lib/acai-import-policy";
 
@@ -47,6 +46,7 @@ async function resetWorkbookData(): Promise<void> {
     const removedPurchases = await client.query("DELETE FROM acai_purchases");
     await client.query("DELETE FROM acai_inventory_adjustments");
     await client.query("UPDATE acai_products SET starting_stock = 0");
+    await client.query("UPDATE acai_invoices SET affects_stock = false");
 
     const groups = new Map<string, CustomerRow[]>();
     for (const customer of snapshot.acai_customers as CustomerRow[]) {
@@ -74,21 +74,11 @@ async function resetWorkbookData(): Promise<void> {
       }
     }
 
-    // Offset only the retained historical sales. New purchases/invoices then
-    // change stock normally from the requested zero-on-hand balance.
-    await client.query(
-      `INSERT INTO acai_inventory_adjustments
-         (product_code, product_name, quantity_change, reason, date)
-       SELECT p.product_code, p.name, sum(i.quantity), $1, $2::date
-       FROM acai_products p JOIN acai_invoice_items i ON i.product_code = p.product_code
-       GROUP BY p.id HAVING sum(i.quantity) <> 0`,
-      [inventoryResetReason, "2026-10-28"],
-    );
     const stock = await client.query(
       `SELECT p.product_code,
          p.starting_stock
          + COALESCE((SELECT sum(quantity) FROM acai_purchases WHERE product_code=p.product_code AND status='Received'),0)
-         - COALESCE((SELECT sum(quantity) FROM acai_invoice_items WHERE product_code=p.product_code),0)
+         - COALESCE((SELECT sum(i.quantity) FROM acai_invoice_items i JOIN acai_invoices inv ON inv.id=i.invoice_id WHERE i.product_code=p.product_code AND inv.affects_stock),0)
          + COALESCE((SELECT sum(quantity_change) FROM acai_inventory_adjustments WHERE product_code=p.product_code),0) AS stock
        FROM acai_products p`,
     );

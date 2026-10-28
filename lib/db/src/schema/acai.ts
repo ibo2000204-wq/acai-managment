@@ -4,12 +4,16 @@ import {
   integer,
   numeric,
   pgTable,
+  pgSequence,
   serial,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+
+// The workbook ends at INV-560; deleted invoice numbers must not be recycled.
+export const invoiceNumberSequence = pgSequence("acai_invoice_number_seq", { startWith: 561 });
 
 export const productsTable = pgTable("acai_products", {
   id: serial("id").primaryKey(),
@@ -42,6 +46,7 @@ export const invoicesTable = pgTable("acai_invoices", {
   customerLocation: text("customer_location"),
   paymentStatus: text("payment_status").notNull().default("Unpaid"),
   paymentMethod: text("payment_method"),
+  affectsStock: boolean("affects_stock").notNull().default(true),
   deliveryStatus: text("delivery_status").notNull().default("Pending"),
   notes: text("notes").notNull().default(""),
   currency: text("currency").notNull().default("OMR"),

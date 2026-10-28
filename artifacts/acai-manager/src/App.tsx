@@ -1,13 +1,15 @@
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { invoiceCompany, invoicePaymentLabel } from '@/lib/invoice-company';
 import { useInvoicePdf } from '@/hooks/use-invoice-pdf';
+import { InvoiceDeleteControl } from '@/components/invoice-delete';
+import type { Invoice } from '@workspace/api-client-react';
 import type * as React from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
-import { Route, Switch, useLocation, Router as WouterRouter, Link, useRoute } from 'wouter';
+import { Route, Switch, useLocation, useSearch, Router as WouterRouter, Link, useRoute } from 'wouter';
 import {
   Activity, ArrowRight, ArrowUpRight, Boxes, ChartNoAxesCombined, Check,
   ChevronDown, CircleAlert, ClipboardList, Clock3, CreditCard, FileText, Filter,
@@ -42,6 +44,7 @@ function Router() {
           <Route path="/" component={DashboardPage} />
           <Route path="/invoices" component={InvoicesPage} />
           <Route path="/invoices/new" component={NewInvoicePage} />
+          <Route path="/invoices/:id/edit" component={InvoiceEditPage} />
           <Route path="/invoices/:id" component={InvoiceDetailPage} />
           <Route path="/inventory" component={InventoryPage} />
           <Route path="/customers" component={CustomersPage} />
@@ -181,47 +184,68 @@ function InvoicesPage() {
   </div>;
 }
 
-type DraftLine = { productId: string; quantity: string; unitPrice: string };
+type DraftLine = { id?: number; productId: string; quantity: string; unitPrice: string };
 function NewInvoicePage() {
+  return <InvoiceForm />;
+}
+
+function InvoiceEditPage() {
+  const [, params] = useRoute('/invoices/:id/edit');
+  const id = Number(params?.id);
+  const q = useGetInvoice(id, { query: { enabled: Number.isFinite(id) && id > 0, queryKey: getGetInvoiceQueryKey(id) } });
+  if (q.isLoading) return <LoadingRows />;
+  if (q.isError || !q.data) return <ErrorState onRetry={() => q.refetch()} />;
+  return <InvoiceForm key={id} invoice={q.data} />;
+}
+
+function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
   const productsQ = useGetProducts();
   const customersQ = useGetCustomers();
   const createInvoice = useCreateInvoice();
-  const [customerId, setCustomerId] = useState('');
-  const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [location, setCustomerLocation] = useState('');
-  const [lines, setLines] = useState<DraftLine[]>([{ productId: '', quantity: '1', unitPrice: '' }]);
-  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Overdue'>('Unpaid');
-  const [paymentMethod, setPaymentMethod] = useState<'' | 'Cash' | 'Bank Transfer'>('');
-  const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>('Pending');
-  const [notes, setNotes] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState(today);
+  const updateInvoice = useUpdateInvoice();
+  const saving = createInvoice.isPending || updateInvoice.isPending;
+  const [customerId, setCustomerId] = useState(invoice ? 'initial' : '');
+  const [customerName, setCustomerName] = useState(invoice?.customerName ?? '');
+  const [phone, setPhone] = useState(invoice?.customerPhone ?? '');
+  const [location, setCustomerLocation] = useState(invoice?.customerLocation ?? '');
+  const [lines, setLines] = useState<DraftLine[]>(invoice
+    ? invoice.items.map((item) => ({ id: item.id, productId: item.productId, quantity: String(item.quantity), unitPrice: String(item.unitPrice) }))
+    : [{ productId: '', quantity: '1', unitPrice: '' }]);
+  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Overdue'>(invoice?.paymentStatus ?? 'Unpaid');
+  const [paymentMethod, setPaymentMethod] = useState<'' | 'Cash' | 'Bank Transfer'>(invoice?.paymentMethod ?? '');
+  const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>(invoice?.deliveryStatus ?? 'Pending');
+  const [notes, setNotes] = useState(invoice?.notes ?? '');
+  const [invoiceDate, setInvoiceDate] = useState(invoice?.date.slice(0, 10) ?? today());
   const products = productsQ.data || [];
-  const activeProducts = products.filter((p) => p.active);
-  const selectedCustomer = (customersQ.data || []).find((c) => String(c.id) === customerId);
+  const activeProducts = products.filter((p) => p.active || invoice?.items.some((item) => item.productId === p.productId));
+  const selectedCustomer = (customersQ.data || []).find((c) => String(c.id) === customerId || (customerId === 'initial' && c.name === invoice?.customerName));
   const resolvedName = selectedCustomer?.name || customerName;
-  const resolvedPhone = selectedCustomer?.phone || phone;
-  const resolvedLocation = selectedCustomer?.location || location;
+  const resolvedPhone = phone;
+  const resolvedLocation = location;
   const normalized = lines.map((line) => ({ ...line, product: activeProducts.find((p) => p.productId === line.productId) }));
   const total = normalized.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice || l.product?.price) || 0), 0);
-  const canSubmit = Boolean(resolvedName.trim() && normalized.length && normalized.every((l) => l.product && Number(l.quantity) > 0) && !createInvoice.isPending);
+  const canSubmit = Boolean(resolvedName.trim() && invoiceDate && normalized.length && normalized.every((l) => l.product && Number.isFinite(Number(l.quantity)) && Number(l.quantity) > 0 && (!l.unitPrice || (Number.isFinite(Number(l.unitPrice)) && Number(l.unitPrice) >= 0))) && !saving);
   const changeLine = (i: number, patch: Partial<DraftLine>) => setLines((prev) => prev.map((line, idx) => idx === i ? { ...line, ...patch } : line));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    createInvoice.mutate({ data: {
+    const data = {
       customerName: resolvedName.trim(), customerPhone: resolvedPhone || null, customerLocation: resolvedLocation || null,
       paymentStatus, paymentMethod: paymentStatus === 'Paid' ? paymentMethod || null : null, deliveryStatus, notes, date: invoiceDate,
-      items: normalized.map((l) => ({ productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
-    } }, { onSuccess: async (invoice) => {
+      items: normalized.map((l) => ({ ...(l.id ? { id: l.id } : {}), productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
+    };
+    const onSuccess = async (saved: Invoice) => {
+      qc.setQueryData(getGetInvoiceQueryKey(saved.id), saved);
       await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() })]);
-      setLocation(`/invoices/${invoice.id}`);
-    } });
+      setLocation(`/invoices/${saved.id}${invoice ? '' : '?created=1'}`);
+    };
+    if (invoice) updateInvoice.mutate({ id: invoice.id, data }, { onSuccess });
+    else createInvoice.mutate({ data }, { onSuccess });
   };
   return <div className="page-enter">
-    <PageHeading eyebrow="SALES RECORD / NEW" title="Build an invoice." detail="A quick entry now. A clean record whenever you need it." action={<Link href="/invoices" className="btn btn-outline">Cancel</Link>} />
+    <PageHeading eyebrow={invoice ? `CORRECT INVOICE / ${invoice.number}` : "SALES RECORD / NEW"} title={invoice ? "Edit invoice" : "Build an invoice."} detail={invoice ? "Correct the details below. Changes are applied only when you save." : "A quick entry now. A clean record whenever you need it."} action={<Link href={invoice ? `/invoices/${invoice.id}` : "/invoices"} className="btn btn-outline">Cancel</Link>} />
     {productsQ.isLoading ? <LoadingRows count={4} /> : productsQ.isError ? <ErrorState onRetry={() => productsQ.refetch()} /> :
     <form className="invoice-layout" onSubmit={submit}>
       <div className="invoice-form-column">
@@ -229,10 +253,10 @@ function NewInvoicePage() {
           <div className="section-title"><span className="section-index">01</span><div><h2 className="display">Customer</h2><p>Who is this order for?</p></div></div>
           <div className="field-grid">
             <Field label="Invoice date"><Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required data-testid="input-invoice-date" /></Field>
-            <Field label="Select a saved customer"><Select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setCustomerName(''); }} data-testid="select-invoice-customer"><option value="">Enter a new customer</option>{(customersQ.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</Select></Field>
+            <Field label="Select a saved customer"><Select value={selectedCustomer ? String(selectedCustomer.id) : customerId === 'initial' ? '' : customerId} onChange={(e) => { const selected = customersQ.data?.find((customer) => String(customer.id) === e.target.value); setCustomerId(e.target.value); setCustomerName(selected?.name ?? ''); setPhone(selected?.phone ?? ''); setCustomerLocation(selected?.location ?? ''); }} data-testid="select-invoice-customer"><option value="">Enter a new customer</option>{(customersQ.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</Select></Field>
             {!selectedCustomer && <Field label="Customer name"><Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Full name or business" required data-testid="input-customer-name" /></Field>}
-            <Field label="Phone number"><Input value={resolvedPhone || ''} onChange={(e) => { setCustomerId(''); setPhone(e.target.value); }} placeholder="+968 ..." data-testid="input-customer-phone" /></Field>
-            <Field label="Delivery location"><Input value={resolvedLocation || ''} onChange={(e) => { setCustomerId(''); setCustomerLocation(e.target.value); }} placeholder="Area, city" data-testid="input-customer-location" /></Field>
+            <Field label="Phone number"><Input value={resolvedPhone || ''} onChange={(e) => setPhone(e.target.value)} placeholder="+968 ..." data-testid="input-customer-phone" /></Field>
+            <Field label="Delivery location"><Input value={resolvedLocation || ''} onChange={(e) => setCustomerLocation(e.target.value)} placeholder="Area, city" data-testid="input-customer-location" /></Field>
           </div>
         </section>
         <section className="panel form-panel">
@@ -262,13 +286,13 @@ function NewInvoicePage() {
         </section>
       </div>
       <aside className="panel invoice-summary">
-        <div className="summary-top"><span className="eyebrow">INVOICE SUMMARY</span><span className="summary-date">{dateLabel(today())}</span></div>
+        <div className="summary-top"><span className="eyebrow">INVOICE SUMMARY</span><span className="summary-date">{dateLabel(invoiceDate)}</span></div>
         <div className="summary-party"><span>Bill to</span><strong>{resolvedName || 'Customer name'}</strong><small>{resolvedPhone || 'Phone number'}{resolvedLocation ? ` · ${resolvedLocation}` : ''}</small></div>
         <div className="summary-mini-lines">{normalized.filter((l) => l.product).map((l, i) => <div key={i}><span>{l.product?.name} × {l.quantity || 0}</span><b className="mono">{omr((Number(l.quantity) || 0) * Number(l.unitPrice || l.product?.price)).replace('OMR ', '')}</b></div>)}</div>
         <div className="summary-total"><span>Total due</span><strong className="display">{omr(total)}</strong></div>
-        <div className="summary-foot"><span><Check size={14} />Stock is updated when saved</span><span>Prices shown in OMR</span></div>
-        {createInvoice.isError && <p className="form-error">Could not save invoice. Please review the details and retry.</p>}
-        <Button type="submit" disabled={!canSubmit} className="submit-invoice">{createInvoice.isPending ? 'Saving invoice…' : 'Save invoice'}<ArrowRight size={16} /></Button>
+        <div className="summary-foot"><span><Check size={14} />{invoice?.affectsStock === false ? 'Historical sale — current stock is unchanged' : 'Stock is updated when saved'}</span><span>Prices shown in OMR</span></div>
+        {(createInvoice.isError || updateInvoice.isError) && <p className="form-error" role="alert">Could not save invoice. Please review the details and retry.</p>}
+        <Button type="submit" disabled={!canSubmit} className="submit-invoice">{saving ? 'Saving invoice…' : invoice ? 'Save changes' : 'Save invoice'}<ArrowRight size={16} /></Button>
       </aside>
     </form>}
   </div>;
@@ -277,6 +301,9 @@ function NewInvoicePage() {
 function InvoiceDetailPage() {
   const [, params] = useRoute('/invoices/:id');
   const id = Number(params?.id);
+  const search = useSearch();
+  const justCreated = new URLSearchParams(search).get('created') === '1';
+  useEffect(() => { if (justCreated) window.scrollTo(0, 0); }, [id, justCreated]);
   const q = useGetInvoice(id, { query: { enabled: Number.isFinite(id) && id > 0, queryKey: getGetInvoiceQueryKey(id) } });
   const qc = useQueryClient();
   const update = useUpdateInvoice();
@@ -298,7 +325,11 @@ function InvoiceDetailPage() {
     update.mutate({ id, data }, { onSuccess: refreshInvoice });
   };
   return <div className="page-enter">
-    <PageHeading eyebrow={`SALES RECORD / ${invoice.number}`} title="Invoice details" detail={`${dateLabel(invoice.date)} · ${invoice.items.length} line${invoice.items.length === 1 ? '' : 's'}`} action={<div className="heading-actions"><Button variant="outline" onClick={() => window.print()}><Printer size={15} />Print</Button><Button variant="outline" onClick={pdf.download} disabled={!pdf.ready || update.isPending}><FileText size={15} />{!pdf.ready && !pdf.error ? 'Preparing PDF…' : 'Download PDF'}</Button><Button onClick={() => void pdf.share()} disabled={!pdf.ready || pdf.sharing || update.isPending}><Share2 size={15} />{pdf.sharing ? 'Sharing…' : 'Share PDF'}</Button></div>} />
+    <PageHeading eyebrow={`SALES RECORD / ${invoice.number}`} title="Invoice details" detail={`${dateLabel(invoice.date)} · ${invoice.items.length} line${invoice.items.length === 1 ? '' : 's'}`} action={<div className="heading-actions"><Link href={`/invoices/${id}/edit`} className="btn btn-outline">Edit invoice</Link><Button variant="outline" onClick={() => window.print()}><Printer size={15} />Print</Button><Button variant="outline" onClick={pdf.download} disabled={!pdf.ready || update.isPending}><FileText size={15} />{!pdf.ready && !pdf.error ? 'Preparing PDF…' : 'Download PDF'}</Button><Button onClick={() => void pdf.share()} disabled={!pdf.ready || pdf.sharing || update.isPending}><Share2 size={15} />{pdf.sharing ? 'Sharing…' : 'Share PDF'}</Button></div>} />
+    {justCreated && <section className="saved-invoice-share no-print" aria-label="Share saved invoice" data-testid="invoice-saved-share">
+      <div className="saved-invoice-message"><span className="saved-invoice-check"><Check size={21} /></span><div><h2 role="status">Invoice {invoice.number} saved</h2><p>{!pdf.ready && !pdf.error ? 'Preparing your PDF for sharing…' : `Share the invoice PDF with ${invoice.customerName}.`}</p></div></div>
+      <div className="saved-invoice-actions"><Button onClick={() => void pdf.share()} disabled={!pdf.ready || pdf.sharing || update.isPending}><Share2 size={17} />{pdf.sharing ? 'Sharing…' : 'Share PDF'}</Button><Button variant="outline" onClick={pdf.download} disabled={!pdf.ready || update.isPending}><FileText size={16} />Download PDF</Button><Link href={`/invoices/${id}`} replace className="icon-btn" aria-label="Dismiss saved invoice message"><X size={17} /></Link></div>
+    </section>}
     {pdf.error && <div className="pdf-feedback no-print" role="alert"><span>{pdf.error}</span><Button variant="outline" onClick={pdf.retry}>Retry PDF</Button></div>}
     {pdf.message && <p className="pdf-feedback no-print" role="status">{pdf.message}</p>}
     <div className="detail-layout">
@@ -337,6 +368,7 @@ function InvoiceDetailPage() {
           <div className="status-current"><span>Current state</span><div><StatusPill value={invoice.paymentStatus} /><StatusPill value={invoice.deliveryStatus} /></div></div>
         </section>
         <section className="panel value-panel"><span className="eyebrow">SALE BREAKDOWN</span><div><span>Revenue</span><b className="mono">{omr(invoice.total)}</b></div><div><span>Product cost</span><b className="mono">{omr(invoice.cost)}</b></div><div className="value-profit"><span>Gross profit</span><b className="mono">{omr(invoice.profit)}</b></div></section>
+        <InvoiceDeleteControl invoice={invoice} />
         <Link href="/invoices" className="back-link">← Back to invoices</Link>
       </aside>
     </div>

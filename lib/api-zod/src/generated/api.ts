@@ -48,6 +48,7 @@ export const GetDashboardResponse = zod.object({
   "total": zod.number(),
   "cost": zod.number(),
   "profit": zod.number(),
+  "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
   "id": zod.number().int(),
   "productId": zod.string(),
@@ -193,6 +194,7 @@ export const GetInvoicesResponseItem = zod.object({
   "total": zod.number(),
   "cost": zod.number(),
   "profit": zod.number(),
+  "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
   "id": zod.number().int(),
   "productId": zod.string(),
@@ -212,6 +214,7 @@ export const GetInvoicesResponse = zod.array(GetInvoicesResponseItem)
  */
 export const createInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
+
 export const createInvoiceBodyItemsItemQuantityExclusiveMin = 0;
 
 export const createInvoiceBodyItemsItemUnitPriceMin = 0;
@@ -229,6 +232,7 @@ export const CreateInvoiceBody = zod.object({
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string().optional(),
   "items": zod.array(zod.object({
+  "id": zod.number().int().min(1).optional().describe('Existing line ID when correcting an invoice.'),
   "productId": zod.string(),
   "quantity": zod.number().gt(createInvoiceBodyItemsItemQuantityExclusiveMin),
   "unitPrice": zod.number().min(createInvoiceBodyItemsItemUnitPriceMin).optional()
@@ -250,6 +254,7 @@ export const CreateInvoiceResponse = zod.object({
   "total": zod.number(),
   "cost": zod.number(),
   "profit": zod.number(),
+  "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
   "id": zod.number().int(),
   "productId": zod.string(),
@@ -285,6 +290,7 @@ export const GetInvoiceResponse = zod.object({
   "total": zod.number(),
   "cost": zod.number(),
   "profit": zod.number(),
+  "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
   "id": zod.number().int(),
   "productId": zod.string(),
@@ -299,16 +305,32 @@ export const GetInvoiceResponse = zod.object({
 
 
 /**
- * @summary Update invoice statuses or notes
+ * @summary Correct a saved invoice and recalculate its totals
  */
 export const UpdateInvoiceParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+
+
+export const updateInvoiceBodyItemsItemQuantityExclusiveMin = 0;
+
+export const updateInvoiceBodyItemsItemUnitPriceMin = 0;
+
+
 export const updateInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
 
 export const UpdateInvoiceBody = zod.object({
+  "customerName": zod.string().min(1).optional(),
+  "customerPhone": zod.string().nullish(),
+  "customerLocation": zod.string().nullish(),
+  "items": zod.array(zod.object({
+  "id": zod.number().int().min(1).optional().describe('Existing line ID when correcting an invoice.'),
+  "productId": zod.string(),
+  "quantity": zod.number().gt(updateInvoiceBodyItemsItemQuantityExclusiveMin),
+  "unitPrice": zod.number().min(updateInvoiceBodyItemsItemUnitPriceMin).optional()
+})).min(1).optional(),
   "date": zod.string().regex(updateInvoiceBodyDateRegExp).optional().describe('Invoice calendar date (YYYY-MM-DD).'),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']).optional(),
   "paymentMethod": zod.union([zod.literal('Cash'),zod.literal('Bank Transfer'),zod.literal(null)]).nullish(),
@@ -331,6 +353,7 @@ export const UpdateInvoiceResponse = zod.object({
   "total": zod.number(),
   "cost": zod.number(),
   "profit": zod.number(),
+  "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
   "id": zod.number().int(),
   "productId": zod.string(),
@@ -342,6 +365,19 @@ export const UpdateInvoiceResponse = zod.object({
   "lineTotal": zod.number()
 }))
 })
+
+
+/**
+ * @summary Delete an invoice and its line items
+ */
+
+
+
+export const DeleteInvoiceParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const DeleteInvoiceResponse = zod.void()
 
 
 /**

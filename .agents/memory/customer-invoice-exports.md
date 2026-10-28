@@ -14,3 +14,9 @@ Only customer-facing invoice contents belong in exported PDFs; internal purchase
 **Why:** PDFs are intended to be shared with customers, while the invoice screen also contains confidential business figures.
 
 **How to apply:** Export the customer receipt rather than the full management page. If native file sharing is unavailable, provide a real PDF download and clear instructions to attach it manually.
+
+Show a prominent Share PDF option immediately after adding a new invoice.
+
+**Why:** The user asked to keep the share option right after adding an invoice.
+
+**How to apply:** Make sharing visible on the successful-save screen, rather than requiring the user to find the invoice again.

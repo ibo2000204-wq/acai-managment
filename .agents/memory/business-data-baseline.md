@@ -9,6 +9,12 @@ The user requested sales from October 24, 2026 onward, zero inventory and no imp
 
 **How to apply:** Historical retained sales belong in reporting, but must not subtract from the new zero-on-hand inventory baseline. Do not restore removed workbook history or duplicate customers on restart.
 
+Corrections or deletion of those historical sales must also leave current stock unchanged. New invoices should adjust stock normally, including reversing quantities when deleted.
+
+**Why:** Editing a historical reporting-only record must not introduce stock that the user has never entered after the reset.
+
+**How to apply:** Distinguish historical sales from stock-affecting invoices; do not use a fixed quantity offset that becomes incorrect when a historical invoice changes.
+
 Older August workbook rows contain reversed day/month dates that appear as November and December. Filtering the source only by date can wrongly retain those older sales.
 
 **Why:** Neighboring invoice rows are August 10–13, while intervening entries parse as November 8 and December 8.

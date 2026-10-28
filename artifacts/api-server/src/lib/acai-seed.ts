@@ -6,10 +6,9 @@ import {
   invoicesTable,
   productsTable,
   purchasesTable,
-  inventoryAdjustmentsTable,
 } from "@workspace/db";
 import { logger } from "./logger";
-import { initialAcaiData, inventoryResetReason } from "./acai-import-policy";
+import { initialAcaiData } from "./acai-import-policy";
 
 type ImportedItem = {
   productCode: string;
@@ -95,6 +94,7 @@ export async function seedAcaiData(): Promise<void> {
       date: invoice.date,
       customerId: customerIds.get(invoice.customerName) ?? null,
       customerName: invoice.customerName,
+      affectsStock: false,
       paymentStatus: invoice.paymentStatus,
       deliveryStatus: invoice.deliveryStatus,
       notes: invoice.notes,
@@ -123,20 +123,6 @@ export async function seedAcaiData(): Promise<void> {
         })),
       );
       await tx.insert(invoiceItemsTable).values(items);
-      const historicalUnits = new Map<string, number>();
-      for (const item of items) {
-        historicalUnits.set(item.productCode, (historicalUnits.get(item.productCode) ?? 0) + item.quantity);
-      }
-      const resets = seedData.products
-        .filter((product) => historicalUnits.has(product.productCode))
-        .map((product) => ({
-          productCode: product.productCode,
-          productName: product.name,
-          quantityChange: historicalUnits.get(product.productCode)!,
-          reason: inventoryResetReason,
-          date: "2026-10-28",
-        }));
-      if (resets.length > 0) await tx.insert(inventoryAdjustmentsTable).values(resets);
       importedInvoices = savedInvoices.length;
     }
 

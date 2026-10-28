@@ -72,6 +72,11 @@ export interface InvoiceLine {
 }
 
 export interface InvoiceLineInput {
+  /**
+     * Existing line ID when correcting an invoice.
+     * @minimum 1
+     */
+  id?: number;
   productId: string;
   /** @exclusiveMinimum 0 */
   quantity: number;
@@ -126,6 +131,8 @@ export interface Invoice {
   total: number;
   cost: number;
   profit: number;
+  /** False for historical sales retained before the inventory reset. */
+  affectsStock?: boolean;
   items: InvoiceLine[];
 }
 
@@ -209,6 +216,14 @@ export const InvoiceUpdateDeliveryStatus = {
 } as const;
 
 export interface InvoiceUpdate {
+  /** @minLength 1 */
+  customerName?: string;
+  /** @nullable */
+  customerPhone?: string | null;
+  /** @nullable */
+  customerLocation?: string | null;
+  /** @minItems 1 */
+  items?: InvoiceLineInput[];
   /**
      * Invoice calendar date (YYYY-MM-DD).
      * @pattern ^\d{4}-\d{2}-\d{2}$

@@ -28,5 +28,7 @@ export interface Invoice {
   total: number;
   cost: number;
   profit: number;
+  /** False for historical sales retained before the inventory reset. */
+  affectsStock?: boolean;
   items: InvoiceLine[];
 }
