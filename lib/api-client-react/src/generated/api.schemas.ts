@@ -135,6 +135,11 @@ export const InvoiceInputDeliveryStatus = {
 } as const;
 
 export interface InvoiceInput {
+  /**
+     * Invoice calendar date (YYYY-MM-DD).
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
+  date?: string;
   /** @minLength 1 */
   customerName: string;
   /** @nullable */
@@ -167,6 +172,11 @@ export const InvoiceUpdateDeliveryStatus = {
 } as const;
 
 export interface InvoiceUpdate {
+  /**
+     * Invoice calendar date (YYYY-MM-DD).
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
+  date?: string;
   paymentStatus?: InvoiceUpdatePaymentStatus;
   deliveryStatus?: InvoiceUpdateDeliveryStatus;
   notes?: string;

@@ -23,7 +23,7 @@ import {
 const queryClient = new QueryClient();
 const omr = (value: number | null | undefined) => `OMR ${(Number(value) || 0).toLocaleString('en-OM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dateLabel = (value?: string) => value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Muscat', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 function App() {
   return <QueryClientProvider client={queryClient}><TooltipProvider><WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><Router /></WouterRouter><Toaster /></TooltipProvider></QueryClientProvider>;
@@ -194,6 +194,7 @@ function NewInvoicePage() {
   const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Overdue'>('Unpaid');
   const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>('Pending');
   const [notes, setNotes] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState(today);
   const products = productsQ.data || [];
   const activeProducts = products.filter((p) => p.active);
   const selectedCustomer = (customersQ.data || []).find((c) => String(c.id) === customerId);
@@ -209,7 +210,7 @@ function NewInvoicePage() {
     if (!canSubmit) return;
     createInvoice.mutate({ data: {
       customerName: resolvedName.trim(), customerPhone: resolvedPhone || null, customerLocation: resolvedLocation || null,
-      paymentStatus, deliveryStatus, notes,
+      paymentStatus, deliveryStatus, notes, date: invoiceDate,
       items: normalized.map((l) => ({ productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
     } }, { onSuccess: async (invoice) => {
       await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() })]);
@@ -224,6 +225,7 @@ function NewInvoicePage() {
         <section className="panel form-panel">
           <div className="section-title"><span className="section-index">01</span><div><h2 className="display">Customer</h2><p>Who is this order for?</p></div></div>
           <div className="field-grid">
+            <Field label="Invoice date"><Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required data-testid="input-invoice-date" /></Field>
             <Field label="Select a saved customer"><Select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setCustomerName(''); }} data-testid="select-invoice-customer"><option value="">Enter a new customer</option>{(customersQ.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}</Select></Field>
             {!selectedCustomer && <Field label="Customer name"><Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Full name or business" required data-testid="input-customer-name" /></Field>}
             <Field label="Phone number"><Input value={resolvedPhone || ''} onChange={(e) => { setCustomerId(''); setPhone(e.target.value); }} placeholder="+968 ..." data-testid="input-customer-phone" /></Field>
@@ -274,14 +276,20 @@ function InvoiceDetailPage() {
   const q = useGetInvoice(id, { query: { enabled: Number.isFinite(id) && id > 0, queryKey: getGetInvoiceQueryKey(id) } });
   const qc = useQueryClient();
   const update = useUpdateInvoice();
+  const [dateSaved, setDateSaved] = useState(false);
   const invoice = q.data;
   if (q.isLoading) return <><PageHeading eyebrow="SALES RECORD" title="Invoice details" /><LoadingRows /></>;
   if (q.isError || !invoice) return <ErrorState onRetry={() => q.refetch()} />;
+  const refreshInvoice = () => Promise.all([
+    qc.invalidateQueries({ queryKey: getGetInvoiceQueryKey(id) }),
+    qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }),
+    qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }),
+  ]);
   const setStatus = (key: 'paymentStatus' | 'deliveryStatus', value: string) => {
     const data = key === 'paymentStatus'
       ? { paymentStatus: value as 'Paid' | 'Unpaid' | 'Overdue' }
       : { deliveryStatus: value as 'Pending' | 'Out for Delivery' | 'Delivered' };
-    update.mutate({ id, data }, { onSuccess: async () => { await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoiceQueryKey(id) }), qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() })]); } });
+    update.mutate({ id, data }, { onSuccess: refreshInvoice });
   };
   const share = async () => {
     const text = `Açai Distribution · Invoice ${invoice.number}\\n${invoice.customerName}\\nTotal ${omr(invoice.total)}`;
@@ -301,6 +309,16 @@ function InvoiceDetailPage() {
       </section>
       <aside className="detail-side">
         <section className="panel status-panel"><div className="panel-heading"><div><span className="eyebrow">WORKFLOW</span><h2 className="display">Invoice status</h2></div><Activity size={17} /></div>
+          <form key={`${id}-${invoice.date}`} onSubmit={(e) => {
+            e.preventDefault();
+            const date = String(new FormData(e.currentTarget).get('date'));
+            setDateSaved(false);
+            update.mutate({ id, data: { date } }, { onSuccess: async () => { await refreshInvoice(); setDateSaved(true); } });
+          }}>
+            <Field label="Invoice date"><Input type="date" name="date" defaultValue={invoice.date.slice(0, 10)} required disabled={update.isPending} onChange={() => setDateSaved(false)} data-testid="input-edit-invoice-date" /></Field>
+            <Button type="submit" variant="outline" disabled={update.isPending}>{update.isPending ? 'Saving…' : 'Save date'}</Button>
+            {dateSaved && <p role="status">Invoice date saved.</p>}
+          </form>
           <Field label="Payment"><Select value={invoice.paymentStatus} disabled={update.isPending} onChange={(e) => setStatus('paymentStatus', e.target.value)} data-testid="select-payment-status"><option>Unpaid</option><option>Paid</option><option>Overdue</option></Select></Field>
           <Field label="Delivery"><Select value={invoice.deliveryStatus} disabled={update.isPending} onChange={(e) => setStatus('deliveryStatus', e.target.value)} data-testid="select-delivery-status"><option>Pending</option><option>Out for Delivery</option><option>Delivered</option></Select></Field>
           {update.isError && <p className="form-error">Status update did not save. Try again.</p>}

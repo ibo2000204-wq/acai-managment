@@ -39,6 +39,12 @@ import {
 
 const router: IRouter = Router();
 
+function validInvoiceDate(value: string): boolean {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number(value.slice(0, 4)) > 0 && !Number.isNaN(date.getTime())
+    && date.toISOString().slice(0, 10) === value;
+}
+
 type InvoiceRow = typeof invoicesTable.$inferSelect;
 type InvoiceItemRow = typeof invoiceItemsTable.$inferSelect;
 
@@ -349,6 +355,10 @@ router.post("/invoices", async (req, res): Promise<void> => {
     errorResponse(res, parsed.error.message);
     return;
   }
+  if (parsed.data.date !== undefined && !validInvoiceDate(parsed.data.date)) {
+    errorResponse(res, "Enter a valid invoice date (YYYY-MM-DD).");
+    return;
+  }
   const invoice = await db.transaction(async (tx) => {
     const allProducts = await tx.select().from(productsTable);
     const productMap = new Map(allProducts.map((product) => [product.productCode, product]));
@@ -402,7 +412,7 @@ router.post("/invoices", async (req, res): Promise<void> => {
       .insert(invoicesTable)
       .values({
         invoiceNumber: `INV-${String(maxSequence + 1).padStart(3, "0")}`,
-        date: todayInOman(),
+        date: parsed.data.date ?? todayInOman(),
         customerId,
         customerName,
         customerPhone: parsed.data.customerPhone ?? customer?.phone ?? null,
@@ -451,9 +461,14 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
     errorResponse(res, parsed.error.message);
     return;
   }
+  if (parsed.data.date !== undefined && !validInvoiceDate(parsed.data.date)) {
+    errorResponse(res, "Enter a valid invoice date (YYYY-MM-DD).");
+    return;
+  }
   const [updated] = await db
     .update(invoicesTable)
     .set({
+      ...(parsed.data.date !== undefined ? { date: parsed.data.date } : {}),
       ...(parsed.data.paymentStatus !== undefined ? { paymentStatus: parsed.data.paymentStatus } : {}),
       ...(parsed.data.deliveryStatus !== undefined ? { deliveryStatus: parsed.data.deliveryStatus } : {}),
       ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),

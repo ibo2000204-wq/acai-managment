@@ -208,6 +208,7 @@ export const GetInvoicesResponse = zod.array(GetInvoicesResponseItem)
 /**
  * @summary Create and save an invoice
  */
+export const createInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
 export const createInvoiceBodyItemsItemQuantityExclusiveMin = 0;
 
@@ -217,6 +218,7 @@ export const createInvoiceBodyItemsItemUnitPriceMin = 0;
 
 
 export const CreateInvoiceBody = zod.object({
+  "date": zod.string().regex(createInvoiceBodyDateRegExp).optional().describe('Invoice calendar date (YYYY-MM-DD).'),
   "customerName": zod.string().min(1),
   "customerPhone": zod.string().nullish(),
   "customerLocation": zod.string().nullish(),
@@ -298,7 +300,11 @@ export const UpdateInvoiceParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+export const updateInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
 export const UpdateInvoiceBody = zod.object({
+  "date": zod.string().regex(updateInvoiceBodyDateRegExp).optional().describe('Invoice calendar date (YYYY-MM-DD).'),
   "paymentStatus": zod.enum(['Paid', 'Unpaid', 'Overdue']).optional(),
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']).optional(),
   "notes": zod.string().optional()

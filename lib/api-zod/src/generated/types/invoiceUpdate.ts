@@ -9,6 +9,11 @@ import type { InvoiceUpdateDeliveryStatus } from './invoiceUpdateDeliveryStatus'
 import type { InvoiceUpdatePaymentStatus } from './invoiceUpdatePaymentStatus';
 
 export interface InvoiceUpdate {
+  /**
+     * Invoice calendar date (YYYY-MM-DD).
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
+  date?: string;
   paymentStatus?: InvoiceUpdatePaymentStatus;
   deliveryStatus?: InvoiceUpdateDeliveryStatus;
   notes?: string;
