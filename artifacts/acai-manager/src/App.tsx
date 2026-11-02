@@ -4,6 +4,7 @@ import { useInvoicePdf } from '@/hooks/use-invoice-pdf';
 import { InvoiceDeleteControl } from '@/components/invoice-delete';
 import { InvoiceLinePreview, qtyLabel } from '@/components/invoice-line-preview';
 import { DeliveryFeeFields } from '@/components/delivery-fee-fields';
+import { ApprovedDeliveryCosts } from '@/components/approved-delivery-costs';
 import { CustomerPicker } from '@/components/customer-picker';
 import { PendingPayments } from '@/components/pending-payments';
 import type { Invoice } from '@workspace/api-client-react';
@@ -151,6 +152,7 @@ function DashboardPage() {
       <Stat label="To collect" value={omr(data.unpaidTotal)} meta="Unpaid and overdue" icon={Clock3} />
       <Stat label="Total quantity sold" value={qtyLabel(data.unitsSold)} meta="Units · excludes delivery fees" icon={Package} />
     </div>
+    <ApprovedDeliveryCosts />
     <PendingPayments groups={data.pendingPayments || []} asOfDate={data.asOfDate} />
     <div className="dashboard-grid">
       <section className="panel revenue-panel">

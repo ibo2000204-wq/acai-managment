@@ -12,7 +12,7 @@ export function DeliveryFeeFields({ enabled, fee, charged, onEnabledChange, onFe
     {enabled && <div className="delivery-fields">
       <label className="field"><span className="field-label">Delivery cost (OMR)</span><input className="control" type="number" min="0" step="0.001" required value={fee} onChange={(e) => onFeeChange(e.target.value)} placeholder="0.000" data-testid="input-delivery-fee" /></label>
       <label className="field"><span className="field-label">Who pays for delivery?</span><select className="control" value={charged ? 'customer' : 'business'} onChange={(e) => onChargedChange(e.target.value === 'customer')} data-testid="select-delivery-payer"><option value="business">We absorb the fee</option><option value="customer">Charge the customer</option></select></label>
-      <p className="delivery-explanation">{charged ? 'The fee is added to the customer’s total and also recorded as a delivery cost.' : 'The fee reduces our profit. The customer pays only for their items.'}</p>
+      <p className="delivery-explanation">{charged ? 'The customer covers the driver’s fee. The same amount is recorded as a driver cost, so delivery adds no extra profit.' : 'We pay the driver’s fee. It reduces our profit, and the customer pays only for their items.'}</p>
     </div>}
   </section>;
 }

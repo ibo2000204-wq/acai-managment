@@ -17,6 +17,6 @@ Invoice numbers must not be recycled after deletion.
 
 Delivery fees are optional per invoice. The actual fee always counts as a business cost. When the business absorbs it, the customer total stays unchanged and profit decreases. When charged to the customer, add the same fee to revenue and cost.
 
-**Why:** The user sometimes absorbs delivery fees and sometimes charges customers, and explicitly wants delivery included in cost.
+**Why:** The user sometimes absorbs delivery fees and sometimes charges customers, and explicitly wants delivery included in cost. They confirmed that customer-paid delivery goes entirely to the driver and must add no extra profit.
 
 **How to apply:** Keep delivery separate from product quantities. Preserve original product financial snapshots during fee-only edits, never count delivery as units sold, and show the customer's delivery charge or “Included (no charge)” on the PDF without exposing absorbed costs.
