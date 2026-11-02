@@ -23,6 +23,8 @@ export const getDashboardResponsePendingPaymentsItemDaysOutstandingMin = 0;
 
 export const getDashboardResponsePendingPaymentsItemInvoicesItemDaysOutstandingMin = 0;
 
+export const getDashboardResponseRecentInvoicesItemDeliveryFeeMin = 0;
+
 
 
 export const GetDashboardResponse = zod.object({
@@ -57,6 +59,8 @@ export const GetDashboardResponse = zod.object({
   "profit": zod.number()
 })),
   "recentInvoices": zod.array(zod.object({
+  "deliveryFee": zod.number().min(getDashboardResponseRecentInvoicesItemDeliveryFeeMin).describe('Actual delivery cost paid by the business, in OMR.'),
+  "chargeDelivery": zod.boolean().describe('Also add the delivery fee to the customer\'s amount due.'),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),
@@ -202,7 +206,13 @@ export const GetInvoicesQueryParams = zod.object({
   "status": zod.enum(['all', 'paid', 'unpaid', 'overdue']).optional()
 })
 
+export const getInvoicesResponseDeliveryFeeMin = 0;
+
+
+
 export const GetInvoicesResponseItem = zod.object({
+  "deliveryFee": zod.number().min(getInvoicesResponseDeliveryFeeMin).describe('Actual delivery cost paid by the business, in OMR.'),
+  "chargeDelivery": zod.boolean().describe('Also add the delivery fee to the customer\'s amount due.'),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),
@@ -235,6 +245,8 @@ export const GetInvoicesResponse = zod.array(GetInvoicesResponseItem)
 /**
  * @summary Create and save an invoice
  */
+export const createInvoiceBodyDeliveryFeeMin = 0;
+
 export const createInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
 
@@ -246,6 +258,8 @@ export const createInvoiceBodyItemsItemUnitPriceMin = 0;
 
 
 export const CreateInvoiceBody = zod.object({
+  "deliveryFee": zod.number().min(createInvoiceBodyDeliveryFeeMin).optional(),
+  "chargeDelivery": zod.boolean().optional(),
   "date": zod.string().regex(createInvoiceBodyDateRegExp).optional().describe('Invoice calendar date (YYYY-MM-DD).'),
   "customerName": zod.string().min(1),
   "customerPhone": zod.string().nullish(),
@@ -262,7 +276,13 @@ export const CreateInvoiceBody = zod.object({
 })).min(1)
 })
 
+export const createInvoiceResponseDeliveryFeeMin = 0;
+
+
+
 export const CreateInvoiceResponse = zod.object({
+  "deliveryFee": zod.number().min(createInvoiceResponseDeliveryFeeMin).describe('Actual delivery cost paid by the business, in OMR.'),
+  "chargeDelivery": zod.boolean().describe('Also add the delivery fee to the customer\'s amount due.'),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),
@@ -298,7 +318,13 @@ export const GetInvoiceParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+export const getInvoiceResponseDeliveryFeeMin = 0;
+
+
+
 export const GetInvoiceResponse = zod.object({
+  "deliveryFee": zod.number().min(getInvoiceResponseDeliveryFeeMin).describe('Actual delivery cost paid by the business, in OMR.'),
+  "chargeDelivery": zod.boolean().describe('Also add the delivery fee to the customer\'s amount due.'),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),
@@ -334,6 +360,8 @@ export const UpdateInvoiceParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+export const updateInvoiceBodyDeliveryFeeMin = 0;
+
 
 
 export const updateInvoiceBodyItemsItemQuantityExclusiveMin = 0;
@@ -345,6 +373,8 @@ export const updateInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
 
 export const UpdateInvoiceBody = zod.object({
+  "deliveryFee": zod.number().min(updateInvoiceBodyDeliveryFeeMin).optional(),
+  "chargeDelivery": zod.boolean().optional(),
   "customerName": zod.string().min(1).optional(),
   "customerPhone": zod.string().nullish(),
   "customerLocation": zod.string().nullish(),
@@ -361,7 +391,13 @@ export const UpdateInvoiceBody = zod.object({
   "notes": zod.string().optional()
 })
 
+export const updateInvoiceResponseDeliveryFeeMin = 0;
+
+
+
 export const UpdateInvoiceResponse = zod.object({
+  "deliveryFee": zod.number().min(updateInvoiceResponseDeliveryFeeMin).describe('Actual delivery cost paid by the business, in OMR.'),
+  "chargeDelivery": zod.boolean().describe('Also add the delivery fee to the customer\'s amount due.'),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),

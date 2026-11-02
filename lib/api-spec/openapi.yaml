@@ -344,8 +344,10 @@ components:
         unitPrice: { type: number, minimum: 0 }
     Invoice:
       type: object
-      required: [id, number, date, customerName, customerPhone, customerLocation, paymentStatus, deliveryStatus, notes, currency, total, cost, profit, items]
+      required: [id, number, date, customerName, customerPhone, customerLocation, paymentStatus, deliveryStatus, notes, currency, total, cost, profit, deliveryFee, chargeDelivery, items]
       properties:
+        deliveryFee: { type: number, minimum: 0, description: "Actual delivery cost paid by the business, in OMR." }
+        chargeDelivery: { type: boolean, description: "Also add the delivery fee to the customer's amount due." }
         id: { type: integer }
         number: { type: string }
         date: { type: string, format: date }
@@ -368,6 +370,8 @@ components:
       type: object
       required: [customerName, items, paymentStatus, deliveryStatus]
       properties:
+        deliveryFee: { type: number, minimum: 0 }
+        chargeDelivery: { type: boolean }
         date: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$', description: "Invoice calendar date (YYYY-MM-DD)." }
         customerName: { type: string, minLength: 1 }
         customerPhone: { type: ["string", "null"] }
@@ -383,6 +387,8 @@ components:
     InvoiceUpdate:
       type: object
       properties:
+        deliveryFee: { type: number, minimum: 0 }
+        chargeDelivery: { type: boolean }
         customerName: { type: string, minLength: 1 }
         customerPhone: { type: ["string", "null"] }
         customerLocation: { type: ["string", "null"] }

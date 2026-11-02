@@ -11,6 +11,13 @@ import type { InvoicePaymentMethod } from './invoicePaymentMethod';
 import type { InvoicePaymentStatus } from './invoicePaymentStatus';
 
 export interface Invoice {
+  /**
+     * Actual delivery cost paid by the business, in OMR.
+     * @minimum 0
+     */
+  deliveryFee: number;
+  /** Also add the delivery fee to the customer's amount due. */
+  chargeDelivery: boolean;
   id: number;
   number: string;
   date: Date;

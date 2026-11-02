@@ -114,6 +114,13 @@ export const InvoiceDeliveryStatus = {
 } as const;
 
 export interface Invoice {
+  /**
+     * Actual delivery cost paid by the business, in OMR.
+     * @minimum 0
+     */
+  deliveryFee: number;
+  /** Also add the delivery fee to the customer's amount due. */
+  chargeDelivery: boolean;
   id: number;
   number: string;
   date: string;
@@ -166,6 +173,9 @@ export const InvoiceInputDeliveryStatus = {
 } as const;
 
 export interface InvoiceInput {
+  /** @minimum 0 */
+  deliveryFee?: number;
+  chargeDelivery?: boolean;
   /**
      * Invoice calendar date (YYYY-MM-DD).
      * @pattern ^\d{4}-\d{2}-\d{2}$
@@ -216,6 +226,9 @@ export const InvoiceUpdateDeliveryStatus = {
 } as const;
 
 export interface InvoiceUpdate {
+  /** @minimum 0 */
+  deliveryFee?: number;
+  chargeDelivery?: boolean;
   /** @minLength 1 */
   customerName?: string;
   /** @nullable */

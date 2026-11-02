@@ -11,6 +11,9 @@ import type { InvoiceUpdatePaymentMethod } from './invoiceUpdatePaymentMethod';
 import type { InvoiceUpdatePaymentStatus } from './invoiceUpdatePaymentStatus';
 
 export interface InvoiceUpdate {
+  /** @minimum 0 */
+  deliveryFee?: number;
+  chargeDelivery?: boolean;
   /** @minLength 1 */
   customerName?: string;
   /** @nullable */

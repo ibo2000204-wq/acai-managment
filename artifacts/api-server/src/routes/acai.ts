@@ -2,6 +2,7 @@ import { count, desc, eq, ilike, or, sql, sum } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import { canonicalCustomerName, customerNameKey } from "../lib/customer-names";
 import { buildPendingPayments } from "../lib/pending-payments";
+import { invoiceWithDelivery, reviseInvoiceDelivery } from "../lib/invoice-delivery";
 import {
   db,
   customersTable,
@@ -123,6 +124,8 @@ function mapInvoice(invoice: InvoiceRow, items: InvoiceItemRow[]) {
     cost: invoice.cost,
     profit: invoice.profit,
     affectsStock: invoice.affectsStock,
+    deliveryFee: invoice.deliveryFee,
+    chargeDelivery: invoice.chargeDelivery,
     items: items.map((item) => ({
       id: item.id,
       productId: item.productCode,
@@ -438,9 +441,7 @@ router.post("/invoices", async (req, res): Promise<void> => {
         deliveryStatus: parsed.data.deliveryStatus,
         notes: parsed.data.notes ?? "",
         currency: "OMR",
-        total,
-        cost,
-        profit: total - cost,
+        ...invoiceWithDelivery(total, cost, parsed.data.deliveryFee ?? 0, parsed.data.chargeDelivery ?? false),
       })
       .returning();
     const savedItems = await tx
@@ -558,6 +559,16 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
           await tx.delete(invoiceItemsTable).where(eq(invoiceItemsTable.invoiceId, existing.id));
           items = await tx.insert(invoiceItemsTable).values(lines).returning();
         }
+      }
+      const feeChanged = parsed.data.deliveryFee !== undefined && rounded(parsed.data.deliveryFee) !== existing.deliveryFee;
+      const payerChanged = parsed.data.chargeDelivery !== undefined && parsed.data.chargeDelivery !== existing.chargeDelivery;
+      if (changes.total !== undefined || feeChanged || payerChanged) {
+        Object.assign(changes, reviseInvoiceDelivery(
+          existing,
+          parsed.data.deliveryFee ?? existing.deliveryFee,
+          parsed.data.chargeDelivery ?? existing.chargeDelivery,
+          changes.total !== undefined ? { total: changes.total, cost: changes.cost! } : undefined,
+        ));
       }
       const [updated] = Object.keys(changes).length > 0
         ? await tx.update(invoicesTable).set(changes).where(eq(invoicesTable.id, existing.id)).returning()

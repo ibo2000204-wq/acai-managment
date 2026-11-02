@@ -3,7 +3,7 @@ import { Link } from 'wouter';
 import { ArrowRight, ChevronDown, Search, Wallet } from 'lucide-react';
 import type { PendingPaymentCustomer } from '@workspace/api-client-react';
 
-const omr = (v: number) => `OMR ${(Number(v) || 0).toLocaleString('en-OM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const omr = (v: number) => `OMR ${(Number(v) || 0).toLocaleString('en-OM', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
 const cal = (s: string) => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

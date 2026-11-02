@@ -11,6 +11,9 @@ import type { InvoiceInputPaymentStatus } from './invoiceInputPaymentStatus';
 import type { InvoiceLineInput } from './invoiceLineInput';
 
 export interface InvoiceInput {
+  /** @minimum 0 */
+  deliveryFee?: number;
+  chargeDelivery?: boolean;
   /**
      * Invoice calendar date (YYYY-MM-DD).
      * @pattern ^\d{4}-\d{2}-\d{2}$

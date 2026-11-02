@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { invoiceCompany, invoicePaymentLabel } from '@/lib/invoice-company';
 import { useInvoicePdf } from '@/hooks/use-invoice-pdf';
 import { InvoiceDeleteControl } from '@/components/invoice-delete';
-import { InvoiceLinePreview } from '@/components/invoice-line-preview';
+import { InvoiceLinePreview, qtyLabel } from '@/components/invoice-line-preview';
+import { DeliveryFeeFields } from '@/components/delivery-fee-fields';
 import { CustomerPicker } from '@/components/customer-picker';
 import { PendingPayments } from '@/components/pending-payments';
 import type { Invoice } from '@workspace/api-client-react';
@@ -28,7 +29,7 @@ import {
 } from '@workspace/api-client-react';
 
 const queryClient = new QueryClient();
-const omr = (value: number | null | undefined) => `OMR ${(Number(value) || 0).toLocaleString('en-OM', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const omr = (value: number | null | undefined) => `OMR ${(Number(value) || 0).toLocaleString('en-OM', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
 const dateLabel = (value?: string) => value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Muscat', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -143,11 +144,12 @@ function DashboardPage() {
   const maxRevenue = Math.max(1, ...months.map((x) => x.revenue));
   return <div className="page-enter">
     <PageHeading eyebrow="DAILY PULSE" title="Good business, at a glance." detail="Your operation today, without the spreadsheet." action={<Link href="/invoices/new" className="btn btn-primary" data-testid="link-create-invoice"><Plus size={16} />Create invoice</Link>} />
-    <div className="stats-grid">
+    <div className="stats-grid stats-grid-with-quantity">
       <Stat label="Revenue" value={omr(data.revenue)} meta="All recorded sales" icon={ChartNoAxesCombined} accent />
-      <Stat label="Gross profit" value={omr(data.grossProfit)} meta="Sales less product cost" icon={ArrowUpRight} />
+      <Stat label="Gross profit" value={omr(data.grossProfit)} meta="Sales less products and delivery" icon={ArrowUpRight} />
       <Stat label="Collected" value={omr(data.paidRevenue)} meta="Paid invoices" icon={CreditCard} />
       <Stat label="To collect" value={omr(data.unpaidTotal)} meta="Unpaid and overdue" icon={Clock3} />
+      <Stat label="Total quantity sold" value={qtyLabel(data.unitsSold)} meta="Units · excludes delivery fees" icon={Package} />
     </div>
     <PendingPayments groups={data.pendingPayments || []} asOfDate={data.asOfDate} />
     <div className="dashboard-grid">
@@ -230,6 +232,9 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>(invoice?.deliveryStatus ?? 'Pending');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
   const [invoiceDate, setInvoiceDate] = useState(invoice?.date.slice(0, 10) ?? today());
+  const [deliveryEnabled, setDeliveryEnabled] = useState(Boolean(invoice && (invoice.deliveryFee > 0 || invoice.chargeDelivery)));
+  const [deliveryFee, setDeliveryFee] = useState(String(invoice?.deliveryFee ?? ''));
+  const [chargeDelivery, setChargeDelivery] = useState(invoice?.chargeDelivery ?? false);
   const products = productsQ.data || [];
   const activeProducts = products.filter((p) => p.active || invoice?.items.some((item) => item.productId === p.productId));
   const selectedCustomer = (customersQ.data || []).find((c) => String(c.id) === customerId || (customerId === 'initial' && c.name === invoice?.customerName));
@@ -237,8 +242,11 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const resolvedPhone = phone;
   const resolvedLocation = location;
   const normalized = lines.map((line) => ({ ...line, product: activeProducts.find((p) => p.productId === line.productId) }));
-  const total = normalized.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice || l.product?.price) || 0), 0);
-  const canSubmit = Boolean(resolvedName.trim() && invoiceDate && normalized.length && normalized.every((l) => l.product && Number.isFinite(Number(l.quantity)) && Number(l.quantity) > 0 && (!l.unitPrice || (Number.isFinite(Number(l.unitPrice)) && Number(l.unitPrice) >= 0))) && !saving);
+  const itemSubtotal = normalized.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice || l.product?.price) || 0), 0);
+  const deliveryCost = deliveryEnabled ? Number(deliveryFee) || 0 : 0;
+  const deliveryCharge = deliveryEnabled && chargeDelivery ? deliveryCost : 0;
+  const total = Math.round((itemSubtotal + deliveryCharge + Number.EPSILON) * 1000) / 1000;
+  const canSubmit = Boolean(resolvedName.trim() && invoiceDate && (!deliveryEnabled || (deliveryFee.trim() !== '' && Number.isFinite(Number(deliveryFee)) && Number(deliveryFee) >= 0)) && normalized.length && normalized.every((l) => l.product && Number.isFinite(Number(l.quantity)) && Number(l.quantity) > 0 && (!l.unitPrice || (Number.isFinite(Number(l.unitPrice)) && Number(l.unitPrice) >= 0))) && !saving);
   const changeLine = (i: number, patch: Partial<DraftLine>) => setLines((prev) => prev.map((line, idx) => idx === i ? { ...line, ...patch } : line));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -246,6 +254,7 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     const data = {
       customerName: resolvedName.trim(), customerPhone: resolvedPhone || null, customerLocation: resolvedLocation || null,
       paymentStatus, paymentMethod: paymentStatus === 'Paid' ? paymentMethod || null : null, deliveryStatus, notes, date: invoiceDate,
+      deliveryFee: deliveryCost, chargeDelivery: deliveryEnabled && chargeDelivery,
       items: normalized.map((l) => ({ ...(l.id ? { id: l.id } : {}), productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
     };
     const onSuccess = async (saved: Invoice) => {
@@ -289,8 +298,9 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           })}</div>
           <Button variant="subtle" onClick={() => setLines((prev) => [...prev, { productId: '', quantity: '1', unitPrice: '' }])}><Plus size={15} />Add another item</Button>
         </section>
+        <DeliveryFeeFields enabled={deliveryEnabled} fee={deliveryFee} charged={chargeDelivery} onEnabledChange={setDeliveryEnabled} onFeeChange={setDeliveryFee} onChargedChange={setChargeDelivery} />
         <section className="panel form-panel">
-          <div className="section-title"><span className="section-index">03</span><div><h2 className="display">Fulfilment & payment</h2><p>Set the starting status for this invoice.</p></div></div>
+          <div className="section-title"><span className="section-index">04</span><div><h2 className="display">Fulfilment & payment</h2><p>Set the starting status for this invoice.</p></div></div>
           <div className="field-grid">
             <Field label="Payment status"><Select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as typeof paymentStatus)}><option>Unpaid</option><option>Paid</option><option>Overdue</option></Select></Field>
             {paymentStatus === 'Paid' && <Field label="Payment method"><Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)} data-testid="select-new-payment-method"><option value="">Not specified</option><option>Cash</option><option>Bank Transfer</option></Select></Field>}
@@ -303,6 +313,7 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
         <div className="summary-top"><span className="eyebrow">INVOICE SUMMARY</span><span className="summary-date">{dateLabel(invoiceDate)}</span></div>
         <div className="summary-party"><span>Bill to</span><strong>{resolvedName || 'Customer name'}</strong><small>{resolvedPhone || 'Phone number'}{resolvedLocation ? ` · ${resolvedLocation}` : ''}</small></div>
         <div className="summary-mini-lines">{normalized.filter((l) => l.product).map((l, i) => <div key={i}><span>{l.product?.name} × {l.quantity || 0}</span><b className="mono">{omr((Number(l.quantity) || 0) * Number(l.unitPrice || l.product?.price)).replace('OMR ', '')}</b></div>)}</div>
+        {deliveryEnabled && <div className="delivery-summary"><div><span>Items subtotal</span><b className="mono">{omr(itemSubtotal)}</b></div><div><span>Delivery charged</span><b className="mono">{omr(deliveryCharge)}</b></div>{!chargeDelivery && <small>We absorb the delivery cost of OMR {deliveryCost.toFixed(3)}.</small>}</div>}
         <div className="summary-total"><span>Total due</span><strong className="display">{omr(total)}</strong></div>
         <div className="summary-foot"><span><Check size={14} />{invoice?.affectsStock === false ? 'Historical sale — current stock is unchanged' : 'Stock is updated when saved'}</span><span>Prices shown in OMR</span></div>
         {(createInvoice.isError || updateInvoice.isError) && <p className="form-error" role="alert">Could not save invoice. Please review the details and retry.</p>}
@@ -353,7 +364,8 @@ function InvoiceDetailPage() {
         <div className="receipt-customer"><span className="eyebrow">BILLED TO</span><strong>{invoice.customerName}</strong><small>{invoice.customerPhone || '—'}{invoice.customerLocation ? ` · ${invoice.customerLocation}` : ''}</small></div>
         <div className="receipt-payment"><span className="eyebrow">PAYMENT</span><strong>{invoicePaymentLabel(invoice.paymentStatus, invoice.paymentMethod)}</strong></div>
         <TableWrap><thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th className="align-right">Amount</th></tr></thead><tbody>{invoice.items.map((item) => <tr key={item.id}><td><b>{item.productName}</b><small className="cell-sub">{item.productId}</small></td><td className="mono">{item.quantity} {item.unitType}</td><td className="mono">{omr(item.unitPrice).replace('OMR ', '')}</td><td className="align-right mono">{omr(item.lineTotal)}</td></tr>)}</tbody></TableWrap>
-         <div className="receipt-bottom"><div className="receipt-notes"><small>NOTES</small><span>{invoice.notes || 'Thank you for your business.'}</span></div><div className="receipt-grand"><span>Invoice total</span><strong className="display">{omr(invoice.total)}</strong></div></div>
+        {(invoice.deliveryFee > 0 || invoice.chargeDelivery) && <div className="receipt-delivery"><div><span>Items subtotal</span><strong className="mono">{omr(invoice.total - (invoice.chargeDelivery ? invoice.deliveryFee : 0))}</strong></div><div><span>Delivery fee</span><strong className="mono">{invoice.chargeDelivery ? `OMR ${invoice.deliveryFee.toFixed(3)}` : 'Included (no charge)'}</strong></div></div>}
+          <div className="receipt-bottom"><div className="receipt-notes"><small>NOTES</small><span>{invoice.notes || 'Thank you for your business.'}</span></div><div className="receipt-grand"><span>Invoice total</span><strong className="display">{omr(invoice.total)}</strong></div></div>
         <section className="receipt-payment-options" aria-label="Payment instructions">
           <span className="eyebrow">PAYMENT OPTIONS</span>
           <dl>
@@ -381,7 +393,7 @@ function InvoiceDetailPage() {
           {update.isError && <p className="form-error">Status update did not save. Try again.</p>}
           <div className="status-current"><span>Current state</span><div><StatusPill value={invoice.paymentStatus} /><StatusPill value={invoice.deliveryStatus} /></div></div>
         </section>
-        <section className="panel value-panel"><span className="eyebrow">SALE BREAKDOWN</span><div><span>Revenue</span><b className="mono">{omr(invoice.total)}</b></div><div><span>Product cost</span><b className="mono">{omr(invoice.cost)}</b></div><div className="value-profit"><span>Gross profit</span><b className="mono">{omr(invoice.profit)}</b></div></section>
+        <section className="panel value-panel"><span className="eyebrow">SALE BREAKDOWN</span><div><span>Revenue</span><b className="mono">{omr(invoice.total)}</b></div><div><span>Product cost</span><b className="mono">{omr(invoice.cost - invoice.deliveryFee)}</b></div><div><span>Delivery cost</span><b className="mono">OMR {invoice.deliveryFee.toFixed(3)}</b></div><div><span>Delivery paid by</span><b>{invoice.deliveryFee === 0 ? 'No fee' : invoice.chargeDelivery ? 'Customer' : 'Our business'}</b></div><div><span>Total cost</span><b className="mono">{omr(invoice.cost)}</b></div><div className="value-profit"><span>Gross profit</span><b className="mono">{omr(invoice.profit)}</b></div></section>
         <InvoiceDeleteControl invoice={invoice} />
         <Link href="/invoices" className="back-link">← Back to invoices</Link>
       </aside>

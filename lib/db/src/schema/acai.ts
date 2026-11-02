@@ -47,6 +47,8 @@ export const invoicesTable = pgTable("acai_invoices", {
   paymentStatus: text("payment_status").notNull().default("Unpaid"),
   paymentMethod: text("payment_method"),
   affectsStock: boolean("affects_stock").notNull().default(true),
+  deliveryFee: numeric("delivery_fee", { precision: 14, scale: 3, mode: "number" }).notNull().default(0),
+  chargeDelivery: boolean("charge_delivery").notNull().default(false),
   deliveryStatus: text("delivery_status").notNull().default("Pending"),
   notes: text("notes").notNull().default(""),
   currency: text("currency").notNull().default("OMR"),
