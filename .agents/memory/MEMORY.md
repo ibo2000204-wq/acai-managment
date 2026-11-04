@@ -2,3 +2,4 @@
 - [Calendar date requests](calendar-date-requests.md) — keep editable invoice dates as validated date-only strings, not coerced timestamps.
 - [Customer invoice exports](customer-invoice-exports.md) — customer PDFs must carry the original generator's company and payment details, excluding internal margins.
 - [Invoice correction rules](invoice-corrections.md) — preserve historical cost snapshots and never recycle deleted invoice numbers.
+- [Supplier stock accounting](supplier-stock-accounting.md) — full purchase bills due next-month first; track sale month separately from purchase batch month.

@@ -324,8 +324,9 @@ components:
         location: { type: ["string", "null"] }
     InvoiceLine:
       type: object
-      required: [id, productId, productName, unitType, quantity, unitPrice, unitCost, lineTotal]
+      required: [id, productId, productName, unitType, quantity, unitPrice, unitCost, lineTotal, purchaseId]
       properties:
+        purchaseId: { type: ["integer", "null"] }
         id: { type: integer }
         productId: { type: string }
         productName: { type: string }
@@ -338,6 +339,7 @@ components:
       type: object
       required: [productId, quantity]
       properties:
+        purchaseId: { type: ["integer", "null"], minimum: 1 }
         id: { type: integer, minimum: 1, description: "Existing line ID when correcting an invoice." }
         productId: { type: string }
         quantity: { type: number, exclusiveMinimum: 0 }
@@ -403,8 +405,15 @@ components:
         notes: { type: string }
     Purchase:
       type: object
-      required: [id, number, date, productId, productName, supplier, quantity, unitCost, shippingCost, totalCost, status]
+      required: [id, number, date, productId, productName, supplier, quantity, unitCost, shippingCost, totalCost, status, batchMonth, supplierReference, soldQuantity, remainingQuantity, sales]
       properties:
+        batchMonth: { type: string }
+        supplierReference: { type: ["string", "null"] }
+        soldQuantity: { type: number }
+        remainingQuantity: { type: number }
+        sales:
+          type: array
+          items: { $ref: "#/components/schemas/BatchSale" }
         id: { type: integer }
         number: { type: string }
         date: { type: string, format: date }
@@ -420,12 +429,24 @@ components:
       type: object
       required: [productId, quantity, unitCost, shippingCost, status]
       properties:
+        date: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
+        batchMonth: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        supplierReference: { type: string }
         productId: { type: string }
         supplier: { type: string }
         quantity: { type: number, exclusiveMinimum: 0 }
         unitCost: { type: number, minimum: 0 }
         shippingCost: { type: number, minimum: 0 }
         status: { type: string, enum: [Pending, "In Transit", Received] }
+    BatchSale:
+      type: object
+      required: [invoiceId, number, date, customerName, quantity]
+      properties:
+        invoiceId: { type: integer }
+        number: { type: string }
+        date: { type: string }
+        customerName: { type: string }
+        quantity: { type: number }
     InventoryAdjustment:
       type: object
       required: [id, productId, productName, quantityChange, reason, date]

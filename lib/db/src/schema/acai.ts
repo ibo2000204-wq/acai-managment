@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   date,
   integer,
@@ -68,6 +69,7 @@ export const invoiceItemsTable = pgTable("acai_invoice_items", {
   unitPrice: numeric("unit_price", { precision: 12, scale: 3, mode: "number" }).notNull(),
   unitCost: numeric("unit_cost", { precision: 12, scale: 3, mode: "number" }).notNull(),
   lineTotal: numeric("line_total", { precision: 14, scale: 3, mode: "number" }).notNull(),
+  purchaseId: integer("purchase_id").references((): AnyPgColumn => purchasesTable.id),
 });
 
 export const purchasesTable = pgTable("acai_purchases", {
@@ -77,6 +79,8 @@ export const purchasesTable = pgTable("acai_purchases", {
   productCode: text("product_code").notNull(),
   productName: text("product_name").notNull(),
   supplier: text("supplier"),
+  batchMonth: text("batch_month"),
+  supplierReference: text("supplier_reference"),
   quantity: numeric("quantity", { precision: 12, scale: 3, mode: "number" }).notNull(),
   unitCost: numeric("unit_cost", { precision: 12, scale: 3, mode: "number" }).notNull(),
   shippingCost: numeric("shipping_cost", { precision: 12, scale: 3, mode: "number" }).notNull().default(0),

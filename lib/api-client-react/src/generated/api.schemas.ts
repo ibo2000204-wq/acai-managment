@@ -61,6 +61,8 @@ export interface CustomerInput {
 }
 
 export interface InvoiceLine {
+  /** @nullable */
+  purchaseId: number | null;
   id: number;
   productId: string;
   productName: string;
@@ -72,6 +74,11 @@ export interface InvoiceLine {
 }
 
 export interface InvoiceLineInput {
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  purchaseId?: number | null;
   /**
      * Existing line ID when correcting an invoice.
      * @minimum 1
@@ -258,7 +265,21 @@ export const PurchaseStatus = {
   Received: 'Received',
 } as const;
 
+export interface BatchSale {
+  invoiceId: number;
+  number: string;
+  date: string;
+  customerName: string;
+  quantity: number;
+}
+
 export interface Purchase {
+  batchMonth: string;
+  /** @nullable */
+  supplierReference: string | null;
+  soldQuantity: number;
+  remainingQuantity: number;
+  sales: BatchSale[];
   id: number;
   number: string;
   date: string;
@@ -283,6 +304,11 @@ export const PurchaseInputStatus = {
 } as const;
 
 export interface PurchaseInput {
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  date?: string;
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
+  batchMonth?: string;
+  supplierReference?: string;
   productId: string;
   supplier?: string;
   /** @exclusiveMinimum 0 */

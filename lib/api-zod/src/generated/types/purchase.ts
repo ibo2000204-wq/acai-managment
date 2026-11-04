@@ -5,9 +5,16 @@
  * Açaí business operations API
  * OpenAPI spec version: 0.1.0
  */
+import type { BatchSale } from './batchSale';
 import type { PurchaseStatus } from './purchaseStatus';
 
 export interface Purchase {
+  batchMonth: string;
+  /** @nullable */
+  supplierReference: string | null;
+  soldQuantity: number;
+  remainingQuantity: number;
+  sales: BatchSale[];
   id: number;
   number: string;
   date: Date;

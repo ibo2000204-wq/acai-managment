@@ -7,6 +7,8 @@
  */
 
 export interface InvoiceLine {
+  /** @nullable */
+  purchaseId: number | null;
   id: number;
   productId: string;
   productName: string;

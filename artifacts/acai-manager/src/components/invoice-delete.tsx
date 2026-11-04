@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { Trash2 } from "lucide-react";
 import {
   type Invoice, useDeleteInvoice, getGetInvoiceQueryKey, getGetInvoicesQueryKey,
-  getGetProductsQueryKey, getGetDashboardQueryKey, getGetCustomersQueryKey,
+  getGetProductsQueryKey, getGetDashboardQueryKey, getGetCustomersQueryKey, getGetPurchasesQueryKey,
 } from "@workspace/api-client-react";
 import {
   AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader,
@@ -42,6 +42,7 @@ export function InvoiceDeleteControl({ invoice }: { invoice: Invoice }) {
                 qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }),
                 qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }),
                 qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() }),
+                qc.invalidateQueries({ queryKey: getGetPurchasesQueryKey() }),
               ]);
               navigate("/invoices");
             },

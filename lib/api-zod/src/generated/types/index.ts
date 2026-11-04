@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './batchSale';
 export * from './customer';
 export * from './customerInput';
 export * from './dashboard';

@@ -77,6 +77,7 @@ export const GetDashboardResponse = zod.object({
   "profit": zod.number(),
   "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().nullable(),
   "id": zod.number().int(),
   "productId": zod.string(),
   "productName": zod.string(),
@@ -229,6 +230,7 @@ export const GetInvoicesResponseItem = zod.object({
   "profit": zod.number(),
   "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().nullable(),
   "id": zod.number().int(),
   "productId": zod.string(),
   "productName": zod.string(),
@@ -250,6 +252,7 @@ export const createInvoiceBodyDeliveryFeeMin = 0;
 export const createInvoiceBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
 
 
+
 export const createInvoiceBodyItemsItemQuantityExclusiveMin = 0;
 
 export const createInvoiceBodyItemsItemUnitPriceMin = 0;
@@ -269,6 +272,7 @@ export const CreateInvoiceBody = zod.object({
   "deliveryStatus": zod.enum(['Pending', 'Out for Delivery', 'Delivered']),
   "notes": zod.string().optional(),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().min(1).nullish(),
   "id": zod.number().int().min(1).optional().describe('Existing line ID when correcting an invoice.'),
   "productId": zod.string(),
   "quantity": zod.number().gt(createInvoiceBodyItemsItemQuantityExclusiveMin),
@@ -299,6 +303,7 @@ export const CreateInvoiceResponse = zod.object({
   "profit": zod.number(),
   "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().nullable(),
   "id": zod.number().int(),
   "productId": zod.string(),
   "productName": zod.string(),
@@ -341,6 +346,7 @@ export const GetInvoiceResponse = zod.object({
   "profit": zod.number(),
   "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().nullable(),
   "id": zod.number().int(),
   "productId": zod.string(),
   "productName": zod.string(),
@@ -364,6 +370,7 @@ export const updateInvoiceBodyDeliveryFeeMin = 0;
 
 
 
+
 export const updateInvoiceBodyItemsItemQuantityExclusiveMin = 0;
 
 export const updateInvoiceBodyItemsItemUnitPriceMin = 0;
@@ -379,6 +386,7 @@ export const UpdateInvoiceBody = zod.object({
   "customerPhone": zod.string().nullish(),
   "customerLocation": zod.string().nullish(),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().min(1).nullish(),
   "id": zod.number().int().min(1).optional().describe('Existing line ID when correcting an invoice.'),
   "productId": zod.string(),
   "quantity": zod.number().gt(updateInvoiceBodyItemsItemQuantityExclusiveMin),
@@ -414,6 +422,7 @@ export const UpdateInvoiceResponse = zod.object({
   "profit": zod.number(),
   "affectsStock": zod.boolean().optional().describe('False for historical sales retained before the inventory reset.'),
   "items": zod.array(zod.object({
+  "purchaseId": zod.number().int().nullable(),
   "id": zod.number().int(),
   "productId": zod.string(),
   "productName": zod.string(),
@@ -443,6 +452,17 @@ export const DeleteInvoiceResponse = zod.void()
  * @summary List purchases
  */
 export const GetPurchasesResponseItem = zod.object({
+  "batchMonth": zod.string(),
+  "supplierReference": zod.string().nullable(),
+  "soldQuantity": zod.number(),
+  "remainingQuantity": zod.number(),
+  "sales": zod.array(zod.object({
+  "invoiceId": zod.number().int(),
+  "number": zod.string(),
+  "date": zod.string(),
+  "customerName": zod.string(),
+  "quantity": zod.number()
+})),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),
@@ -461,6 +481,8 @@ export const GetPurchasesResponse = zod.array(GetPurchasesResponseItem)
 /**
  * @summary Record a stock purchase
  */
+export const createPurchaseBodyDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const createPurchaseBodyBatchMonthRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$');
 export const createPurchaseBodyQuantityExclusiveMin = 0;
 
 export const createPurchaseBodyUnitCostMin = 0;
@@ -470,6 +492,9 @@ export const createPurchaseBodyShippingCostMin = 0;
 
 
 export const CreatePurchaseBody = zod.object({
+  "date": zod.string().regex(createPurchaseBodyDateRegExp).optional(),
+  "batchMonth": zod.string().regex(createPurchaseBodyBatchMonthRegExp).optional(),
+  "supplierReference": zod.string().optional(),
   "productId": zod.string(),
   "supplier": zod.string().optional(),
   "quantity": zod.number().gt(createPurchaseBodyQuantityExclusiveMin),
@@ -479,6 +504,17 @@ export const CreatePurchaseBody = zod.object({
 })
 
 export const CreatePurchaseResponse = zod.object({
+  "batchMonth": zod.string(),
+  "supplierReference": zod.string().nullable(),
+  "soldQuantity": zod.number(),
+  "remainingQuantity": zod.number(),
+  "sales": zod.array(zod.object({
+  "invoiceId": zod.number().int(),
+  "number": zod.string(),
+  "date": zod.string(),
+  "customerName": zod.string(),
+  "quantity": zod.number()
+})),
   "id": zod.number().int(),
   "number": zod.string(),
   "date": zod.coerce.date(),

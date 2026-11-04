@@ -8,6 +8,11 @@
 
 export interface InvoiceLineInput {
   /**
+     * @minimum 1
+     * @nullable
+     */
+  purchaseId?: number | null;
+  /**
      * Existing line ID when correcting an invoice.
      * @minimum 1
      */

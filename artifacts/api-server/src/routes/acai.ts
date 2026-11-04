@@ -3,6 +3,7 @@ import { Router, type IRouter } from "express";
 import { canonicalCustomerName, customerNameKey } from "../lib/customer-names";
 import { buildPendingPayments } from "../lib/pending-payments";
 import { invoiceWithDelivery, reviseInvoiceDelivery } from "../lib/invoice-delivery";
+import { BatchInputError, validateBatchAllocations } from "../lib/purchase-batches";
 import {
   db,
   customersTable,
@@ -135,6 +136,7 @@ function mapInvoice(invoice: InvoiceRow, items: InvoiceItemRow[]) {
       unitPrice: item.unitPrice,
       unitCost: item.unitCost,
       lineTotal: item.lineTotal,
+      purchaseId: item.purchaseId,
     })),
   };
 }
@@ -150,6 +152,19 @@ async function getInvoicesWithItems(invoiceRows?: InvoiceRow[]) {
     grouped.set(item.invoiceId, existing);
   }
   return rows.map((invoice) => mapInvoice(invoice, grouped.get(invoice.id) ?? []));
+}
+
+function batchSales(purchase: typeof purchasesTable.$inferSelect, invoices: Awaited<ReturnType<typeof getInvoicesWithItems>>) {
+  const sales = invoices.flatMap((invoice) => {
+    const quantity = rounded(invoice.items.filter((line) => line.purchaseId === purchase.id)
+      .reduce((sum, line) => sum + line.quantity, 0));
+    return quantity > 0 ? [{
+      invoiceId: invoice.id, number: invoice.number, date: invoice.date,
+      customerName: invoice.customerName, quantity,
+    }] : [];
+  });
+  const soldQuantity = rounded(sales.reduce((sum, sale) => sum + sale.quantity, 0));
+  return { sales, soldQuantity, remainingQuantity: rounded(purchase.quantity - soldQuantity) };
 }
 
 function errorResponse(res: Parameters<Parameters<IRouter["get"]>[1]>[1], message: string, status = 400) {
@@ -174,14 +189,14 @@ router.get("/dashboard", async (_req, res): Promise<void> => {
     ? (await db.select({ quantity: sum(invoiceItemsTable.quantity) }).from(invoiceItemsTable))[0]?.quantity
     : 0;
   const now = new Date();
-  const monthly = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5 + index, 1));
-    const key = date.toISOString().slice(0, 7);
+  const monthKeys = [...new Set([todayInOman().slice(0, 7), ...invoiceRows.map((row) => row.date.slice(0, 7))])].sort();
+  const monthly = monthKeys.map((key) => {
+    const date = new Date(`${key}-01T00:00:00Z`);
     const monthInvoices = invoiceRows.filter((invoice) => invoice.date.slice(0, 7) === key);
     return {
-      month: new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" }).format(date),
-      revenue: monthInvoices.reduce((total, invoice) => total + invoice.total, 0),
-      profit: monthInvoices.reduce((total, invoice) => total + invoice.profit, 0),
+      month: new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" }).format(date),
+      revenue: rounded(monthInvoices.reduce((total, invoice) => total + invoice.total, 0)),
+      profit: rounded(monthInvoices.reduce((total, invoice) => total + invoice.profit, 0)),
     };
   });
   const response = {
@@ -371,12 +386,18 @@ router.post("/invoices", async (req, res): Promise<void> => {
     errorResponse(res, "Enter a valid invoice date (YYYY-MM-DD).");
     return;
   }
+  try {
   const invoice = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(701562)`);
+    const batches = await tx.select().from(purchasesTable);
+    const allocated = await tx.select().from(invoiceItemsTable);
+    validateBatchAllocations(batches, allocated, parsed.data.items.map((line) => ({ ...line, productCode: line.productId })));
     const allProducts = await tx.select().from(productsTable);
     const productMap = new Map(allProducts.map((product) => [product.productCode, product]));
     const lineItems = parsed.data.items.map((item) => {
       const product = productMap.get(item.productId);
-      if (!product || !product.active) throw new Error(`Product ${item.productId} is unavailable.`);
+      if (!product || !product.active) throw new BatchInputError(`Product ${item.productId} is unavailable.`);
+      const batch = batches.find((row) => row.id === item.purchaseId);
       const unitPrice = item.unitPrice ?? product.price;
       return {
         productCode: product.productCode,
@@ -384,8 +405,9 @@ router.post("/invoices", async (req, res): Promise<void> => {
         unitType: product.unitType,
         quantity: item.quantity,
         unitPrice,
-        unitCost: product.cost,
-        lineTotal: item.quantity * unitPrice,
+        unitCost: batch ? rounded(batch.totalCost / batch.quantity) : product.cost,
+        purchaseId: item.purchaseId ?? null,
+        lineTotal: rounded(item.quantity * unitPrice),
       };
     });
     const customerName = canonicalCustomerName(parsed.data.customerName);
@@ -451,6 +473,10 @@ router.post("/invoices", async (req, res): Promise<void> => {
     return mapInvoice(created, savedItems);
   });
   res.status(201).json(CreateInvoiceResponse.parse(invoice));
+  } catch (err) {
+    if (err instanceof BatchInputError) { errorResponse(res, err.message); return; }
+    throw err;
+  }
 });
 
 router.get("/invoices/:id", async (req, res): Promise<void> => {
@@ -489,6 +515,7 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
   }
   try {
     const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(701562)`);
       const [existing] = await tx.select().from(invoicesTable)
         .where(eq(invoicesTable.id, params.data.id)).for("update");
       if (!existing) return null;
@@ -523,6 +550,8 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
       let items = await tx.select().from(invoiceItemsTable).where(eq(invoiceItemsTable.invoiceId, existing.id));
       if (parsed.data.items !== undefined) {
         const products = await tx.select().from(productsTable);
+        const batches = await tx.select().from(purchasesTable);
+        const otherLines = (await tx.select().from(invoiceItemsTable)).filter((row) => row.invoiceId !== existing.id);
         const seen = new Set<number>();
         const lines = parsed.data.items.map((input) => {
           if (input.id !== undefined && seen.has(input.id)) throw new InvoiceInputError("An invoice line was repeated.");
@@ -535,6 +564,8 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
             throw new InvoiceInputError("Choose an active product for each new item.");
           }
           const unitPrice = input.unitPrice ?? (unchangedProduct ? previous!.unitPrice : product.price);
+          const purchaseId = input.purchaseId !== undefined ? input.purchaseId : unchangedProduct ? previous!.purchaseId : null;
+          const batch = batches.find((row) => row.id === purchaseId);
           return {
             invoiceId: existing.id,
             productCode: product.productCode,
@@ -542,20 +573,28 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
             unitType: unchangedProduct ? previous!.unitType : product.unitType,
             quantity: input.quantity,
             unitPrice,
-            unitCost: unchangedProduct ? previous!.unitCost : product.cost,
+            unitCost: unchangedProduct ? previous!.unitCost : batch ? rounded(batch.totalCost / batch.quantity) : product.cost,
+            purchaseId,
             lineTotal: rounded(input.quantity * unitPrice),
           };
         });
+        validateBatchAllocations(batches, otherLines, lines);
         // Preserve original imported totals/cost snapshots for metadata-only corrections.
         const sameItems = lines.length === items.length && lines.every((line, index) => {
           const previous = items.find((item) => item.id === parsed.data.items![index].id);
           return previous && previous.productCode === line.productCode
             && previous.quantity === line.quantity && previous.unitPrice === line.unitPrice;
         });
+        const sameBatches = lines.every((line, index) => {
+          const previous = items.find((item) => item.id === parsed.data.items![index].id);
+          return previous && previous.purchaseId === line.purchaseId;
+        });
         if (!sameItems) {
           changes.total = rounded(lines.reduce((value, line) => value + line.lineTotal, 0));
           changes.cost = rounded(lines.reduce((value, line) => value + line.quantity * line.unitCost, 0));
           changes.profit = rounded(changes.total - changes.cost);
+        }
+        if (!sameItems || !sameBatches) {
           await tx.delete(invoiceItemsTable).where(eq(invoiceItemsTable.invoiceId, existing.id));
           items = await tx.insert(invoiceItemsTable).values(lines).returning();
         }
@@ -578,7 +617,7 @@ router.patch("/invoices/:id", async (req, res): Promise<void> => {
     if (!result) { errorResponse(res, "Invoice not found.", 404); return; }
     res.json(UpdateInvoiceResponse.parse(result));
   } catch (err) {
-    if (err instanceof InvoiceInputError) { errorResponse(res, err.message); return; }
+    if (err instanceof InvoiceInputError || err instanceof BatchInputError) { errorResponse(res, err.message); return; }
     throw err;
   }
 });
@@ -595,6 +634,7 @@ router.delete("/invoices/:id", async (req, res): Promise<void> => {
 
 router.get("/purchases", async (_req, res): Promise<void> => {
   const purchases = await db.select().from(purchasesTable).orderBy(desc(purchasesTable.date), desc(purchasesTable.id));
+  const invoiceRows = await getInvoicesWithItems();
   res.json(
     GetPurchasesResponse.parse(
       purchases.map((purchase) => ({
@@ -604,6 +644,9 @@ router.get("/purchases", async (_req, res): Promise<void> => {
         productId: purchase.productCode,
         productName: purchase.productName,
         supplier: purchase.supplier,
+        batchMonth: purchase.batchMonth ?? purchase.date.slice(0, 7),
+        supplierReference: purchase.supplierReference,
+        ...batchSales(purchase, invoiceRows),
         quantity: purchase.quantity,
         unitCost: purchase.unitCost,
         shippingCost: purchase.shippingCost,
@@ -620,7 +663,13 @@ router.post("/purchases", async (req, res): Promise<void> => {
     errorResponse(res, parsed.error.message);
     return;
   }
+  if (parsed.data.date !== undefined && !validInvoiceDate(parsed.data.date)) {
+    errorResponse(res, "Enter a valid purchase date (YYYY-MM-DD)."); return;
+  }
+  const [knownProduct] = await db.select().from(productsTable).where(eq(productsTable.productCode, parsed.data.productId));
+  if (!knownProduct) { errorResponse(res, "Product not found.", 404); return; }
   const purchase = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(701563)`);
     const [product] = await tx
       .select()
       .from(productsTable)
@@ -631,12 +680,14 @@ router.post("/purchases", async (req, res): Promise<void> => {
       const match = row.number.match(/(\d+)$/);
       return Math.max(max, match ? Number(match[1]) : 0);
     }, 0);
-    const totalCost = parsed.data.quantity * parsed.data.unitCost + parsed.data.shippingCost;
+    const totalCost = rounded(parsed.data.quantity * parsed.data.unitCost + parsed.data.shippingCost);
     const [created] = await tx
       .insert(purchasesTable)
       .values({
         purchaseNumber: `PO-${String(maxSequence + 1).padStart(3, "0")}`,
-        date: todayInOman(),
+        date: parsed.data.date ?? todayInOman(),
+        batchMonth: parsed.data.batchMonth ?? (parsed.data.date ?? todayInOman()).slice(0, 7),
+        supplierReference: parsed.data.supplierReference?.trim() || null,
         productCode: product.productCode,
         productName: product.name,
         supplier: parsed.data.supplier ?? null,
@@ -660,6 +711,11 @@ router.post("/purchases", async (req, res): Promise<void> => {
       productId: created.productCode,
       productName: created.productName,
       supplier: created.supplier,
+      batchMonth: created.batchMonth!,
+      supplierReference: created.supplierReference,
+      soldQuantity: 0,
+      remainingQuantity: created.quantity,
+      sales: [],
       quantity: created.quantity,
       unitCost: created.unitCost,
       shippingCost: created.shippingCost,

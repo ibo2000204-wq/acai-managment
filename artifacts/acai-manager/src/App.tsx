@@ -7,6 +7,7 @@ import { DeliveryFeeFields } from '@/components/delivery-fee-fields';
 import { ApprovedDeliveryCosts } from '@/components/approved-delivery-costs';
 import { CustomerPicker } from '@/components/customer-picker';
 import { PendingPayments } from '@/components/pending-payments';
+import { MonthlyPerformanceTable, SupplierStatement, batchLabel, batchMonthOf, landedUnit, monthLabel, shortMonth } from '@/components/batch-reporting';
 import type { Invoice } from '@workspace/api-client-react';
 import type * as React from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
@@ -153,14 +154,15 @@ function DashboardPage() {
       <Stat label="Total quantity sold" value={qtyLabel(data.unitsSold)} meta="Units · excludes delivery fees" icon={Package} />
     </div>
     <ApprovedDeliveryCosts />
+    <MonthlyPerformanceTable months={months} />
     <PendingPayments groups={data.pendingPayments || []} asOfDate={data.asOfDate} />
     <div className="dashboard-grid">
       <section className="panel revenue-panel">
         <div className="panel-heading"><div><span className="eyebrow">MOMENTUM</span><h2 className="display">Revenue & profit</h2></div><span className="period-chip">Recent months</span></div>
         {months.length ? <div className="chart-area">
           <div className="chart-y"><span>{omr(maxRevenue).replace('OMR ', '')}</span><span>{omr(maxRevenue / 2).replace('OMR ', '')}</span><span>0</span></div>
-          <div className="bar-chart">{months.map((m, i) => <div className="bar-group" key={m.month} title={`${m.month}: ${omr(m.revenue)} revenue / ${omr(m.profit)} profit`}>
-            <div className="bars"><span className="bar revenue-bar" style={{ height: `${Math.max(5, m.revenue / maxRevenue * 100)}%` }} /><span className="bar profit-bar" style={{ height: `${Math.max(4, m.profit / maxRevenue * 100)}%` }} /></div><small>{new Date(`${m.month}-01`).toLocaleDateString('en', { month: 'short' })}</small>
+          <div className="bar-chart">{months.map((m, i) => <div className="bar-group" key={m.month} title={`${monthLabel(m.month)}: ${omr(m.revenue)} revenue / ${omr(m.profit)} profit`}>
+            <div className="bars"><span className="bar revenue-bar" style={{ height: `${Math.max(5, m.revenue / maxRevenue * 100)}%` }} /><span className="bar profit-bar" style={{ height: `${Math.max(4, m.profit / maxRevenue * 100)}%` }} /></div><small>{shortMonth(m.month)}</small>
           </div>)}</div>
           <div className="chart-legend"><span><i className="legend-revenue" /> Revenue</span><span><i className="legend-profit" /> Profit</span></div>
         </div> : <div className="chart-empty">Monthly performance will appear here as invoices are recorded.</div>}
@@ -200,7 +202,7 @@ function InvoiceCards({ invoices }: { invoices: Invoice[] }) {
   </Link>)}</div>;
 }
 
-type DraftLine = { id?: number; productId: string; quantity: string; unitPrice: string };
+type DraftLine = { id?: number; productId: string; quantity: string; unitPrice: string; purchaseId: number | null };
 function NewInvoicePage() {
   return <InvoiceForm />;
 }
@@ -219,6 +221,9 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const qc = useQueryClient();
   const productsQ = useGetProducts();
   const customersQ = useGetCustomers();
+  const purchasesQ = useGetPurchases({ query: { queryKey: getGetPurchasesQueryKey(), staleTime: 0, refetchOnMount: 'always' } });
+  const allPurchases = purchasesQ.data || [];
+  const batchOptions = (productId: string, current: number | null) => allPurchases.filter((p) => p.productId === productId && (p.status === 'Received' || p.id === current));
   const createInvoice = useCreateInvoice();
   const updateInvoice = useUpdateInvoice();
   const saving = createInvoice.isPending || updateInvoice.isPending;
@@ -227,8 +232,8 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const [phone, setPhone] = useState(invoice?.customerPhone ?? '');
   const [location, setCustomerLocation] = useState(invoice?.customerLocation ?? '');
   const [lines, setLines] = useState<DraftLine[]>(invoice
-    ? invoice.items.map((item) => ({ id: item.id, productId: item.productId, quantity: String(item.quantity), unitPrice: String(item.unitPrice) }))
-    : [{ productId: '', quantity: '1', unitPrice: '' }]);
+    ? invoice.items.map((item) => ({ id: item.id, productId: item.productId, quantity: String(item.quantity), unitPrice: String(item.unitPrice), purchaseId: item.purchaseId ?? null }))
+    : [{ productId: '', quantity: '1', unitPrice: '', purchaseId: null }]);
   const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Unpaid' | 'Overdue'>(invoice?.paymentStatus ?? 'Unpaid');
   const [paymentMethod, setPaymentMethod] = useState<'' | 'Cash' | 'Bank Transfer'>(invoice?.paymentMethod ?? '');
   const [deliveryStatus, setDeliveryStatus] = useState<'Pending' | 'Out for Delivery' | 'Delivered'>(invoice?.deliveryStatus ?? 'Pending');
@@ -257,11 +262,11 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
       customerName: resolvedName.trim(), customerPhone: resolvedPhone || null, customerLocation: resolvedLocation || null,
       paymentStatus, paymentMethod: paymentStatus === 'Paid' ? paymentMethod || null : null, deliveryStatus, notes, date: invoiceDate,
       deliveryFee: deliveryCost, chargeDelivery: deliveryEnabled && chargeDelivery,
-      items: normalized.map((l) => ({ ...(l.id ? { id: l.id } : {}), productId: l.product!.productId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
+      items: normalized.map((l) => ({ ...(l.id ? { id: l.id } : {}), productId: l.product!.productId, purchaseId: l.purchaseId, quantity: Number(l.quantity), ...(l.unitPrice ? { unitPrice: Number(l.unitPrice) } : {}) })),
     };
     const onSuccess = async (saved: Invoice) => {
       qc.setQueryData(getGetInvoiceQueryKey(saved.id), saved);
-      await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: getGetInvoicesQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetCustomersQueryKey() }), qc.invalidateQueries({ queryKey: getGetPurchasesQueryKey() })]);
       setLocation(`/invoices/${saved.id}${invoice ? '' : '?created=1'}`);
     };
     if (invoice) updateInvoice.mutate({ id: invoice.id, data }, { onSuccess });
@@ -291,14 +296,22 @@ function InvoiceForm({ invoice }: { invoice?: Invoice }) {
             const product = activeProducts.find((p) => p.productId === line.productId);
             const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice || product?.price) || 0);
             return <div className="invoice-line" key={i}>
-              <Select value={line.productId} onChange={(e) => { const p = activeProducts.find((x) => x.productId === e.target.value); changeLine(i, { productId: e.target.value, unitPrice: p ? String(p.price) : '' }); }} aria-label="Choose product" data-testid={`select-product-${i}`}><option value="">Choose a product</option>{activeProducts.map((p) => <option key={p.id} value={p.productId}>{p.name} · {p.stock} {p.unitType} left</option>)}</Select>
+              <Select value={line.productId} onChange={(e) => { const p = activeProducts.find((x) => x.productId === e.target.value); changeLine(i, { productId: e.target.value, unitPrice: p ? String(p.price) : '', purchaseId: null }); }} aria-label="Choose product" data-testid={`select-product-${i}`}><option value="">Choose a product</option>{activeProducts.map((p) => <option key={p.id} value={p.productId}>{p.name} · {p.stock} {p.unitType} left</option>)}</Select>
               <Input type="number" min="0.01" step="any" value={line.quantity} onChange={(e) => changeLine(i, { quantity: e.target.value })} aria-label="Quantity" data-testid={`input-quantity-${i}`} />
               <Input type="number" min="0" step="0.001" value={line.unitPrice} onChange={(e) => changeLine(i, { unitPrice: e.target.value })} aria-label="Unit price OMR" data-testid={`input-unit-price-${i}`} />
               <strong className="line-total mono">{omr(lineTotal).replace('OMR ', '')}</strong>
+              {line.productId && (() => { const opts = batchOptions(line.productId, line.purchaseId); const chosen = allPurchases.find((p) => p.id === line.purchaseId); const original = invoice?.items.find((it) => it.id === line.id); const keepsHistorical = Boolean(original && original.productId === line.productId);
+                return <div className="batch-source" data-testid={`batch-source-${i}`}>
+                  <Select value={line.purchaseId == null ? '' : String(line.purchaseId)} onChange={(e) => changeLine(i, { purchaseId: e.target.value ? Number(e.target.value) : null })} aria-label="Source purchase batch" data-testid={`select-batch-${i}`} disabled={purchasesQ.isLoading}>
+                    <option value="">{purchasesQ.isLoading ? 'Loading batches…' : 'Unassigned (no batch)'}</option>
+                    {opts.map((p) => <option key={p.id} value={p.id}>{batchLabel(p)} · {p.remainingQuantity ?? p.quantity} left{p.status !== 'Received' ? ` · ${p.status}` : ''}</option>)}
+                  </Select>
+                  <small>{keepsHistorical ? `Saved cost stays at OMR ${original!.unitCost.toFixed(3)} per unit.` : chosen ? `Estimated cost OMR ${landedUnit(chosen).toFixed(3)} per unit from ${chosen.number} (${monthLabel(batchMonthOf(chosen))}).` : 'Uses current product cost. Split across lines to draw from several batches.'}</small>
+                </div>; })()}
               <button type="button" className="icon-btn remove-line" onClick={() => setLines((prev) => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev)} aria-label="Remove item"><Minus size={15} /></button>
             </div>;
           })}</div>
-          <Button variant="subtle" onClick={() => setLines((prev) => [...prev, { productId: '', quantity: '1', unitPrice: '' }])}><Plus size={15} />Add another item</Button>
+          <Button variant="subtle" onClick={() => setLines((prev) => [...prev, { productId: '', quantity: '1', unitPrice: '', purchaseId: null }])}><Plus size={15} />Add another item</Button>
         </section>
         <DeliveryFeeFields enabled={deliveryEnabled} fee={deliveryFee} charged={chargeDelivery} onEnabledChange={setDeliveryEnabled} onFeeChange={setDeliveryFee} onChargedChange={setChargeDelivery} />
         <section className="panel form-panel">
@@ -396,11 +409,20 @@ function InvoiceDetailPage() {
           <div className="status-current"><span>Current state</span><div><StatusPill value={invoice.paymentStatus} /><StatusPill value={invoice.deliveryStatus} /></div></div>
         </section>
         <section className="panel value-panel"><span className="eyebrow">SALE BREAKDOWN</span><div><span>Revenue</span><b className="mono">{omr(invoice.total)}</b></div><div><span>Product cost</span><b className="mono">{omr(invoice.cost - invoice.deliveryFee)}</b></div><div><span>Delivery cost</span><b className="mono">OMR {invoice.deliveryFee.toFixed(3)}</b></div><div><span>Delivery paid by</span><b>{invoice.deliveryFee === 0 ? 'No fee' : invoice.chargeDelivery ? 'Customer' : 'Our business'}</b></div><div><span>Total cost</span><b className="mono">{omr(invoice.cost)}</b></div><div className="value-profit"><span>Gross profit</span><b className="mono">{omr(invoice.profit)}</b></div></section>
+        <InvoiceBatchSources invoice={invoice} />
         <InvoiceDeleteControl invoice={invoice} />
         <Link href="/invoices" className="back-link">← Back to invoices</Link>
       </aside>
     </div>
   </div>;
+}
+
+function InvoiceBatchSources({ invoice }: { invoice: Invoice }) {
+  const q = useGetPurchases({ query: { queryKey: getGetPurchasesQueryKey(), staleTime: 0 } });
+  return <section className="panel value-panel no-print" data-testid="panel-batch-sources"><span className="eyebrow">BATCH SOURCE · INTERNAL</span>
+    {invoice.items.map((item) => { const p = q.data?.find((x) => x.id === item.purchaseId); return <div key={item.id}><span>{item.productName} × {item.quantity}</span><b className="mono">{item.purchaseId == null ? 'Unassigned' : p ? `${p.number} · ${monthLabel(batchMonthOf(p))}` : `Batch #${item.purchaseId}`}</b></div>; })}
+    <small className="field-hint">Not shown on the customer receipt or PDF.</small>
+  </section>;
 }
 
 function InventoryPage() {
@@ -481,19 +503,20 @@ function CustomersPage() {
 }
 
 function PurchasesPage() {
-  const q = useGetPurchases();
+  const q = useGetPurchases({ query: { queryKey: getGetPurchasesQueryKey(), staleTime: 0, refetchOnMount: 'always' } });
   const productsQ = useGetProducts();
   const qc = useQueryClient();
   const create = useCreatePurchase();
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
-  const [form, setForm] = useState({ productId: '', supplier: '', quantity: '', unitCost: '', shippingCost: '0', status: 'Received' as 'Pending' | 'In Transit' | 'Received' });
+  const emptyForm = () => ({ productId: '', supplier: '', supplierReference: '', date: today(), batchMonth: today().slice(0, 7), quantity: '', unitCost: '', shippingCost: '0', status: 'Received' as 'Pending' | 'In Transit' | 'Received' });
+  const [form, setForm] = useState(emptyForm);
   const purchases = q.data || [];
-  const filtered = purchases.filter((p) => `${p.number} ${p.productName} ${p.supplier || ''}`.toLowerCase().includes(search.toLowerCase()));
+  const filtered = purchases.filter((p) => `${p.number} ${p.productName} ${p.supplier || ''} ${p.supplierReference || ''} ${batchMonthOf(p)}`.toLowerCase().includes(search.toLowerCase()));
   const totalSpend = purchases.reduce((sum, p) => sum + p.totalCost, 0);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    create.mutate({ data: { productId: form.productId, supplier: form.supplier, quantity: Number(form.quantity), unitCost: Number(form.unitCost), shippingCost: Number(form.shippingCost), status: form.status } }, { onSuccess: async () => { await Promise.all([qc.invalidateQueries({ queryKey: getGetPurchasesQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() })]); setAdding(false); setForm({ productId: '', supplier: '', quantity: '', unitCost: '', shippingCost: '0', status: 'Received' }); } });
+    create.mutate({ data: { productId: form.productId, supplier: form.supplier, ...(form.supplierReference.trim() ? { supplierReference: form.supplierReference.trim() } : {}), ...(form.date ? { date: form.date } : {}), ...(form.batchMonth ? { batchMonth: form.batchMonth } : {}), quantity: Number(form.quantity), unitCost: Number(form.unitCost), shippingCost: Number(form.shippingCost), status: form.status } }, { onSuccess: async () => { await Promise.all([qc.invalidateQueries({ queryKey: getGetPurchasesQueryKey() }), qc.invalidateQueries({ queryKey: getGetProductsQueryKey() }), qc.invalidateQueries({ queryKey: getGetDashboardQueryKey() })]); setAdding(false); setForm(emptyForm()); } });
   };
   return <div className="page-enter">
     <PageHeading eyebrow="SUPPLY & STOCK" title="Purchases" detail="Record incoming stock and supplier costs." action={<Button onClick={() => setAdding((v) => !v)}><Plus size={16} />Record purchase</Button>} />
@@ -501,14 +524,18 @@ function PurchasesPage() {
     {adding && <section className="panel inline-form-panel"><div className="panel-heading"><div><span className="eyebrow">SUPPLY RECORD</span><h2 className="display">Record a purchase</h2><p>Received purchases update the stock ledger.</p></div><button className="icon-btn" onClick={() => setAdding(false)} aria-label="Close purchase form"><X size={17} /></button></div><form onSubmit={submit} className="purchase-form">
       <Field label="Product"><Select value={form.productId} onChange={(e) => { const product = productsQ.data?.find((p) => p.productId === e.target.value); setForm((f) => ({ ...f, productId: e.target.value, unitCost: product ? String(product.cost) : f.unitCost })); }} required data-testid="select-purchase-product"><option value="">Select product</option>{(productsQ.data || []).filter((p) => p.active).map((p) => <option key={p.id} value={p.productId}>{p.name} · {p.stock} {p.unitType} on hand</option>)}</Select></Field>
       <Field label="Supplier"><Input value={form.supplier} onChange={(e) => setForm((f) => ({ ...f, supplier: e.target.value }))} placeholder="Supplier name" /></Field>
+      <Field label="Supplier bill reference"><Input value={form.supplierReference} onChange={(e) => setForm((f) => ({ ...f, supplierReference: e.target.value }))} placeholder="Bill or invoice no." data-testid="input-purchase-reference" /></Field>
+      <Field label="Purchase date"><Input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value, batchMonth: f.batchMonth === f.date.slice(0, 7) ? e.target.value.slice(0, 7) : f.batchMonth }))} data-testid="input-purchase-date" /></Field>
+      <Field label="Batch month" hint="Bill payable on the 1st of the next month"><Input type="month" value={form.batchMonth} onChange={(e) => setForm((f) => ({ ...f, batchMonth: e.target.value }))} data-testid="input-purchase-batch-month" /></Field>
       <Field label="Quantity"><Input type="number" min="0.01" step="any" value={form.quantity} onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))} required placeholder="0" /></Field>
       <Field label="Unit cost (OMR)"><Input type="number" min="0" step="0.001" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: e.target.value }))} required placeholder="0.000" /></Field>
       <Field label="Shipping cost (OMR)"><Input type="number" min="0" step="0.001" value={form.shippingCost} onChange={(e) => setForm((f) => ({ ...f, shippingCost: e.target.value }))} /></Field>
       <Field label="Status"><Select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as typeof f.status }))}><option>Received</option><option>In Transit</option><option>Pending</option></Select></Field>
       <div className="purchase-total"><span>Purchase total</span><b className="mono">{omr(Number(form.quantity || 0) * Number(form.unitCost || 0) + Number(form.shippingCost || 0))}</b></div>
       <Button type="submit" disabled={create.isPending || !form.productId}>{create.isPending ? 'Saving…' : 'Save purchase'}</Button></form>{create.isError && <p className="form-error">Purchase could not be saved. Check the values and retry.</p>}</section>}
-    <section className="panel list-panel"><div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search product, supplier or reference" data-testid="input-search-purchases" /></label><span className="result-count">{filtered.length} records</span></div>
-      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : filtered.length ? <TableWrap><thead><tr><th>Reference</th><th>Product</th><th>Supplier</th><th>Date</th><th>Quantity</th><th>Status</th><th className="align-right">Total cost</th></tr></thead><tbody>{filtered.map((p) => <tr key={p.id}><td className="mono strong-text">{p.number}</td><td><strong>{p.productName}</strong><small className="cell-sub mono">{p.productId}</small></td><td>{p.supplier || '—'}</td><td>{dateLabel(p.date)}</td><td className="mono">{p.quantity}</td><td><StatusPill value={p.status} /></td><td className="align-right mono">{omr(p.totalCost)}</td></tr>)}</tbody></TableWrap> : <EmptyState title="No purchases recorded" detail={search ? 'Try a different search.' : 'Record incoming stock to keep your on-hand quantities accurate.'} action={!search ? <Button onClick={() => setAdding(true)}><Plus size={15} />Record a purchase</Button> : undefined} />}</section>
+    {!q.isLoading && !q.isError && <SupplierStatement purchases={purchases} />}
+    <section className="panel list-panel"><div className="toolbar"><label className="search-control"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search product, supplier, bill ref or month" data-testid="input-search-purchases" /></label><span className="result-count">{filtered.length} records</span></div>
+      {q.isLoading ? <LoadingRows /> : q.isError ? <ErrorState onRetry={() => q.refetch()} /> : filtered.length ? <TableWrap><thead><tr><th>Batch</th><th>Product</th><th>Supplier · bill ref</th><th>Date</th><th>Batch month</th><th className="align-right">Qty</th><th className="align-right">Sold</th><th className="align-right">Unallocated</th><th>Status</th><th className="align-right">Full bill</th></tr></thead><tbody>{filtered.map((p) => <tr key={p.id}><td className="mono strong-text">{p.number}</td><td><strong>{p.productName}</strong><small className="cell-sub mono">{p.productId}</small></td><td>{p.supplier || '—'}<small className="cell-sub mono">{p.supplierReference || 'No bill ref'}</small></td><td>{dateLabel(p.date)}</td><td>{monthLabel(batchMonthOf(p))}</td><td className="align-right mono">{p.quantity}</td><td className="align-right mono">{p.soldQuantity ?? 0}{p.sales?.length ? <small className="cell-sub">{p.sales.length} invoice{p.sales.length === 1 ? '' : 's'}</small> : null}</td><td className="align-right mono">{p.remainingQuantity ?? p.quantity}</td><td><StatusPill value={p.status} /></td><td className="align-right mono">{omr(p.totalCost)}</td></tr>)}</tbody></TableWrap> : <EmptyState title="No purchases recorded" detail={search ? 'Try a different search.' : 'Record incoming stock to keep your on-hand quantities accurate.'} action={!search ? <Button onClick={() => setAdding(true)}><Plus size={15} />Record a purchase</Button> : undefined} />}</section>
   </div>;
 }
 
